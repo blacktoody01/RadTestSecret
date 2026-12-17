@@ -168,6 +168,10 @@ builder.Services.AddScoped<IJobQueueService, JobQueueService>();
 // Conectores
 builder.Services.AddSingleton<ConectorFactory>();
 
+// Fase 3: fábrica HTTP única (SSRF, teto de bytes, retry) — ainda não plugada nos módulos (ver commit).
+builder.Services.Configure<HttpEgressOptions>(builder.Configuration.GetSection("HttpEgress"));
+builder.Services.AddSingleton<RadHttp>();
+
 // Fase 1: fila persistida em dbo.Job (substitui as filas em memória de cada worker).
 builder.Services.AddScoped<IJobQueue, JobRepository>();
 builder.Services.AddSingleton<ZapOrchestratorService>();
