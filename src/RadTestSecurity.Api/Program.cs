@@ -158,6 +158,10 @@ builder.Services.AddRateLimiter(o =>
 
 builder.Services.AddMemoryCache();
 
+// Fase 11: /health/live não checa nada (só prova que o processo está de pé); /health/ready
+// checa o SQL (sem banco, nenhuma etapa funciona mesmo).
+builder.Services.AddHealthChecks().AddCheck<SqlHealthCheck>("sql", tags: ["ready"]);
+
 // CORS (front local em dev)
 builder.Services.AddCors(options =>
     options.AddPolicy("RadFront", policy =>
@@ -349,6 +353,12 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<AuditMiddleware>();
+app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = c => c.Tags.Contains("ready")
+});
+
 app.MapControllers();
 
 app.Run();

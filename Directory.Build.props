@@ -1,0 +1,19 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      CS9107: parâmetro de construtor primário capturado pelo tipo E passado pro construtor
+      base (todo JobWorkerBase faz isso de propósito com aScopeFactory — fase 1). É o padrão
+      certo aqui, não um bug; sem isso TreatWarningsAsErrors quebraria o build dos workers.
+    -->
+    <!--
+      SYSLIB0039: SslProtocols.Tls/Tls11 marcados obsoletos. AnaliseTls.cs usa eles de propósito
+      pra TESTAR se o alvo ainda aceita TLS 1.0/1.1 (achado de segurança) — não é a RadTestSecurity
+      falando TLS velho, é ela checando se o alvo fala.
+    -->
+    <NoWarn>$(NoWarn);CS9107;SYSLIB0039</NoWarn>
+  </PropertyGroup>
+
+</Project>
