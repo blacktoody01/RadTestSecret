@@ -13,6 +13,9 @@ public class IniciarVarreduraForm
     public bool ConfirmacaoExplicita { get; set; }
     public string? CaminhoCodigo { get; set; }   // pasta do repositório (opcional)
     public IFormFile? Zip { get; set; }          // ou .zip da publicação (opcional)
+    public string Perfil { get; set; } = PerfilVarredura.Completo;
+    public bool ConfirmouProducao { get; set; }
+    public List<string>? Etapas { get; set; }
 }
 
 public interface IVarreduraService
@@ -39,8 +42,8 @@ public class VarreduraService(
 {
     private static readonly string[] _ordem = ["Arquivos", "Checkagem", "Validacao", "SqliLab", "Dast", "Carga"];
 
-    public static List<string> EtapasDaPolitica(PoliticaVarredura aPolitica) =>
-        _ordem.Where(t => t switch
+    public static List<string> EtapasDaPolitica(PoliticaVarredura aPolitica, string aPerfil) =>
+        _ordem.Where(t => PerfilVarredura.Permite(aPerfil, t) && t switch
         {
             "Arquivos" => aPolitica.RodarArquivos,
             "Checkagem" => aPolitica.RodarCheckagem,
@@ -59,13 +62,22 @@ public class VarreduraService(
 
         var alvo = await aAlvoRepo.BuscarPorIdAsync(aForm.AlvoId)
             ?? throw new KeyNotFoundException($"Alvo {aForm.AlvoId} não encontrado.");
-        if (alvo.Ambiente == "Cliente")
+        if (!PerfilVarredura.Todos.Contains(aForm.Perfil))
+            throw new InvalidOperationException($"Perfil inválido: {aForm.Perfil}.");
+        if (alvo.Ambiente == "Cliente" && !aForm.ConfirmouProducao)
             throw new InvalidOperationException(
-                "⛔ A varredura pré-produção roda só em Dev ou Homolog. Aponte para o ambiente de homologação da aplicação.");
+                "Alvo de produção: confirme o teste. Use o perfil Passivo para produção sensível — ele só observa.");
 
         var politica = await aRepo.BuscarPoliticaPadraoAsync()
             ?? throw new InvalidOperationException("Nenhuma política de varredura cadastrada. Rode o script 009_create_varredura.sql.");
-        var tipos = EtapasDaPolitica(politica);
+        var tipos = EtapasDaPolitica(politica, aForm.Perfil);
+        if (aForm.Etapas is { Count: > 0 } filtro)
+        {
+            var desconhecidas = filtro.Except(tipos).ToList();
+            if (desconhecidas.Count > 0)
+                throw new InvalidOperationException($"Etapa fora da política ou do perfil: {string.Join(", ", desconhecidas)}.");
+            tipos = tipos.Where(filtro.Contains).ToList();
+        }
         if (tipos.Count == 0)
             throw new InvalidOperationException("A política está com todas as etapas desligadas.");
 
@@ -102,6 +114,7 @@ public class VarreduraService(
             PoliticaJson = JsonSerializer.Serialize(politica),
             Versao = versao,
             Origem = aOrigem,
+            Perfil = aForm.Perfil,
             IniciadoPorId = aUsuarioId,
         };
         var runId = await aRepo.CriarAsync(run, etapas);
@@ -114,7 +127,7 @@ public class VarreduraService(
             AlvoNome = alvo.Nome,
             RunId = runId,
             RunTipo = "Varredura",
-            Detalhes = $"Versão: {versao ?? "—"} | Etapas: {string.Join(", ", tipos)} | Origem: {aOrigem} | Ambiente: {alvo.Ambiente}"
+            Detalhes = $"Versão: {versao ?? "—"} | Etapas: {string.Join(", ", tipos)} | Origem: {aOrigem} | Perfil: {aForm.Perfil} | Ambiente: {alvo.Ambiente}"
         });
 
         aJobQueue.EnqueueVarredura(runId);
@@ -162,7 +175,7 @@ public class VarreduraService(
             throw new InvalidOperationException("Taxa de erro máxima deve ficar entre 0 e 100%.");
         if (aPolitica.MaxP95Ms is < 50 or > 120_000)
             throw new InvalidOperationException("p95 máximo deve ficar entre 50 ms e 120 s.");
-        if (EtapasDaPolitica(aPolitica).Count == 0)
+        if (EtapasDaPolitica(aPolitica, PerfilVarredura.Completo).Count == 0)
             throw new InvalidOperationException("Deixe pelo menos uma etapa ligada.");
 
         var atual = await PoliticaPadraoAsync();
@@ -228,7 +241,7 @@ public class VarreduraService(
     }
 
     private static Dtos.RunVarreduraDto MapToDto(RunVarredura aRun, string aAlvoNome, bool completo) =>
-        new(aRun.Id, aRun.AlvoId, aAlvoNome, aRun.Versao, aRun.Origem, aRun.Status, aRun.Progresso,
+        new(aRun.Id, aRun.AlvoId, aAlvoNome, aRun.Versao, aRun.Origem, aRun.Perfil, aRun.Status, aRun.Progresso,
             aRun.EtapaAtual, aRun.Veredito, aRun.Bloqueios, aRun.Ressalvas, aRun.Aceitos,
             completo ? aRun.ResumoNarrativa : null, aRun.IniciadoEm, aRun.ConcluidoEm,
             aRun.Etapas.Select(e => new Dtos.VarreduraEtapaDto(e.Ordem, e.Tipo, e.RunId, e.Status, e.Resumo, e.Bloqueios, e.Ressalvas)).ToList(),

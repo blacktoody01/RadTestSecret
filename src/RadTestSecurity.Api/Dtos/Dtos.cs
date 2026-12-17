@@ -489,6 +489,7 @@ public record RunVarreduraDto(
     string AlvoNome,
     string? Versao,
     string Origem,
+    string Perfil,
     string Status,
     int Progresso,
     string? EtapaAtual,

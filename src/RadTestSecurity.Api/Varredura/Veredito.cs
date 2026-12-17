@@ -132,16 +132,19 @@ public static class VereditoService
         IReadOnlyList<ResultadoEtapa> aEtapas,
         IReadOnlyList<ExcecaoAchado> aExcecoes,
         IReadOnlySet<string>? aChavesUltimaAprovada, // null = nunca houve versão aprovada: nada é marcado como novo
-        DateTime aAgoraUtc)
+        DateTime aAgoraUtc,
+        IReadOnlySet<string>? aFalsosPositivos = null)
     {
         var vigentes = aExcecoes
             .Where(e => e.Ativa && (e.ValidaAte == null || e.ValidaAte > aAgoraUtc))
             .ToList();
 
+        var falsos = aFalsosPositivos ?? new HashSet<string>();
+
         // DAST gera ruído: até MaxDastHigh alertas High (não aceitos) ficam como ressalva
         var dastHighs = aEtapas.Where(e => e.Tipo == "Dast")
             .SelectMany(e => e.Achados)
-            .Count(a => a.Severidade == "High" && !Aceito(a, vigentes));
+            .Count(a => a.Severidade == "High" && !Aceito(a, vigentes) && !falsos.Contains($"{a.Etapa}|{a.Chave}"));
         var dastHighBloqueia = dastHighs > aPolitica.MaxDastHigh;
 
         var motivos = new List<Motivo>();
@@ -158,6 +161,8 @@ public static class VereditoService
 
             foreach (var achado in etapa.Achados)
             {
+                if (falsos.Contains($"{achado.Etapa}|{achado.Chave}")) continue; // descartado por humano
+
                 var excecao = vigentes.FirstOrDefault(e => Casa(e, achado));
                 if (excecao != null)
                 {

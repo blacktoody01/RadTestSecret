@@ -410,7 +410,8 @@ public class RunVarredura
     public int PoliticaId { get; set; }
     public string PoliticaJson { get; set; } = "{}";
     public string? Versao { get; set; }
-    public string Origem { get; set; } = "Manual"; // Manual | CI
+    public string Origem { get; set; } = "Manual"; // Manual | CI | Reteste
+    public string Perfil { get; set; } = PerfilVarredura.Completo;
     public string Status { get; set; } = "Aguardando";
     public int Progresso { get; set; }
     public string? EtapaAtual { get; set; }

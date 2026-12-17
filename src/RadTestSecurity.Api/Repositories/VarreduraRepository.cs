@@ -85,9 +85,9 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
         await conn.OpenAsync();
         using var tx = conn.BeginTransaction();
         var id = await conn.ExecuteScalarAsync<int>("""
-            INSERT INTO RunVarredura (AlvoId, PoliticaId, PoliticaJson, Versao, Origem, Status, Progresso, IniciadoEm, IniciadoPorId)
+            INSERT INTO RunVarredura (AlvoId, PoliticaId, PoliticaJson, Versao, Origem, Perfil, Status, Progresso, IniciadoEm, IniciadoPorId)
             OUTPUT INSERTED.Id
-            VALUES (@AlvoId, @PoliticaId, @PoliticaJson, @Versao, @Origem, 'Aguardando', 0, GETUTCDATE(), @IniciadoPorId)
+            VALUES (@AlvoId, @PoliticaId, @PoliticaJson, @Versao, @Origem, @Perfil, 'Aguardando', 0, GETUTCDATE(), @IniciadoPorId)
             """, aRun, tx);
         foreach (var etapa in aEtapas)
         {
@@ -118,7 +118,7 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
         using var conn = Conn();
         // Histórico leve: sem a política copiada e sem os motivos
         var runs = (await conn.QueryAsync<RunVarredura>("""
-            SELECT TOP (@Limite) Id, AlvoId, PoliticaId, Versao, Origem, Status, Progresso, EtapaAtual,
+            SELECT TOP (@Limite) Id, AlvoId, PoliticaId, Versao, Origem, Perfil, Status, Progresso, EtapaAtual,
                    Veredito, Bloqueios, Ressalvas, Aceitos, IniciadoEm, ConcluidoEm, IniciadoPorId
             FROM RunVarredura WHERE AlvoId = @AlvoId ORDER BY IniciadoEm DESC
             """, new { AlvoId = aAlvoId, Limite = aLimite })).ToList();

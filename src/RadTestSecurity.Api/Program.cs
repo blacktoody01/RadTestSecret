@@ -143,6 +143,7 @@ builder.Services.AddScoped<IPlaybookRepository, PlaybookRepository>();
 builder.Services.AddScoped<IConfiguracaoRepository, ConfiguracaoRepository>();
 builder.Services.AddScoped<IArquivosRepository, ArquivosRepository>();
 builder.Services.AddScoped<IVarreduraRepository, VarreduraRepository>();
+builder.Services.AddScoped<IAchadoRepository, AchadoRepository>();
 
 // Services
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -156,6 +157,7 @@ builder.Services.AddScoped<IProvaNavegadorService, ProvaNavegadorService>();
 builder.Services.AddScoped<ISqliLabService, SqliLabService>();
 builder.Services.AddScoped<IArquivosService, ArquivosService>();
 builder.Services.AddScoped<IVarreduraService, VarreduraService>();
+builder.Services.AddScoped<IAchadoService, AchadoService>();
 builder.Services.AddScoped<ILaudoService, LaudoService>();
 builder.Services.AddScoped<IJobQueueService, JobQueueService>();
 

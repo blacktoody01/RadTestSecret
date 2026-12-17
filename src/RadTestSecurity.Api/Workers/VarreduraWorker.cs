@@ -63,6 +63,9 @@ public class VarreduraWorker(
             var politica = JsonSerializer.Deserialize<PoliticaVarredura>(run.PoliticaJson) ?? new PoliticaVarredura();
             var mapaSeveridade = await repo.MapaSeveridadeControlesAsync();
             var excecoes = await repo.ListarExcecoesAsync(alvo.Id, aSoAtivas: true);
+            var achadoRepo = scope.ServiceProvider.GetRequiredService<IAchadoRepository>();
+            var achadoService = scope.ServiceProvider.GetRequiredService<IAchadoService>();
+            var falsos = await achadoRepo.ChavesFalsosPositivosAsync(alvo.Id);
 
             var resultados = new List<ResultadoEtapa>();
             var cancelado = false;
@@ -115,6 +118,7 @@ public class VarreduraWorker(
                     etapa.Resumo = Cortar(resumo, 1000);
                     etapa.ConcluidoEm = DateTime.UtcNow;
                     resultados.Add(new ResultadoEtapa(etapa.Tipo, etapa.Status, etapa.Resumo, achados));
+                    await achadoService.RegistrarAsync(alvo.Id, aRunId, achados);
                 }
                 else
                 {
@@ -122,7 +126,7 @@ public class VarreduraWorker(
                 }
 
                 // Placar da etapa sozinha (para a tela)
-                var parcial = VereditoService.Avaliar(politica, [resultados[^1]], excecoes, null, DateTime.UtcNow);
+                var parcial = VereditoService.Avaliar(politica, [resultados[^1]], excecoes, null, DateTime.UtcNow, falsos);
                 etapa.Bloqueios = parcial.Bloqueios;
                 etapa.Ressalvas = parcial.Ressalvas;
                 await repo.AtualizarEtapaAsync(etapa);
@@ -160,7 +164,11 @@ public class VarreduraWorker(
                 ? null
                 : (JsonSerializer.Deserialize<List<Motivo>>(anterior) ?? []).Select(m => $"{m.Etapa}|{m.Chave}").ToHashSet();
 
-            var resultado = VereditoService.Avaliar(politica, resultados, excecoes, chavesAnteriores, DateTime.UtcNow);
+            // Fecha o que estava aberto e não reapareceu (só nas etapas que rodaram de verdade)
+            var etapasRodadas = resultados.Where(r => r.Status == "Concluido").Select(r => r.Tipo).ToList();
+            await achadoService.FecharAusentesAsync(alvo.Id, etapasRodadas, aRunId);
+
+            var resultado = VereditoService.Avaliar(politica, resultados, excecoes, chavesAnteriores, DateTime.UtcNow, falsos);
             run.Status = "Concluido";
             run.Veredito = resultado.Veredito;
             run.Bloqueios = resultado.Bloqueios;
@@ -193,6 +201,7 @@ public class VarreduraWorker(
     private static async Task<int> IniciarEtapaAsync(IServiceProvider aSp, string aTipo, Alvo aAlvo, RunVarredura aRun)
     {
         var uid = aRun.IniciadoPorId;
+        var producao = aAlvo.Ambiente == "Cliente";
         var obs = $"Varredura #{aRun.Id}" + (aRun.Versao is { Length: > 0 } v ? $" · versão {v}" : "");
         return aTipo switch
         {
@@ -201,13 +210,13 @@ public class VarreduraWorker(
             "Checkagem" => await aSp.GetRequiredService<ICheckService>().IniciarCheckagemAsync(
                 new Dtos.IniciarCheckagemDto(aAlvo.Id, null, obs), uid),
             "Validacao" => await aSp.GetRequiredService<IValidacaoService>().IniciarValidacaoAsync(
-                new Dtos.IniciarValidacaoDto(aAlvo.Id, ConfirmacaoExplicita: true, ConfirmouProducao: false), uid),
+                new Dtos.IniciarValidacaoDto(aAlvo.Id, ConfirmacaoExplicita: true, ConfirmouProducao: producao), uid),
             "SqliLab" => await aSp.GetRequiredService<ISqliLabService>().IniciarSqliLabAsync(
                 new Dtos.IniciarSqliLabDto(aAlvo.Id, "Select", ConfirmacaoExplicita: true, ConfirmouGravacao: false), uid),
             "Dast" => await aSp.GetRequiredService<IDastService>().IniciarDastAsync(
                 new Dtos.IniciarDastDto(aAlvo.Id, VetoresDast, "Rapido", ConfirmacaoExplicita: true), uid),
             "Carga" => await aSp.GetRequiredService<ICargaService>().IniciarCargaAsync(
-                new Dtos.IniciarCargaDto(aAlvo.Id, "Fumaca", null, null, null, ConfirmouProducao: false, ConfirmacaoExplicita: true), uid),
+                new Dtos.IniciarCargaDto(aAlvo.Id, "Fumaca", null, null, null, ConfirmouProducao: producao, ConfirmacaoExplicita: true), uid),
             _ => throw new InvalidOperationException($"Etapa desconhecida: {aTipo}"),
         };
     }
