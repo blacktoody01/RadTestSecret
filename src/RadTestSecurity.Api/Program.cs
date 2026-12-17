@@ -2,6 +2,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using RadTestSecurity.Api.Connectors;
 using RadTestSecurity.Api.Middleware;
@@ -93,6 +94,34 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 ctx.Response.StatusCode = 401;
                 ctx.Response.ContentType = "application/json";
                 return ctx.Response.WriteAsync("{\"erro\":\"Não autorizado. Token ausente ou inválido.\"}");
+            },
+            // Fase 4: revogação de JWT. O token carrega a TokenVersion de quando foi emitido;
+            // se o usuário trocou a senha ou pediu "sair de todos" depois, a versão no banco
+            // mudou e o token antigo para de valer mesmo sem ter expirado. Cache de 30s para
+            // não bater no banco a cada requisição autenticada.
+            OnTokenValidated = async ctx =>
+            {
+                var tvClaim = ctx.Principal?.FindFirst("tv")?.Value;
+                var subClaim = ctx.Principal?.FindFirst("sub")?.Value;
+                if (tvClaim is null || subClaim is null || !int.TryParse(subClaim, out var usuarioId))
+                {
+                    ctx.Fail("Token sem claims obrigatórias.");
+                    return;
+                }
+
+                var cache = ctx.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
+                var chaveCache = $"tv:{usuarioId}";
+                if (!cache.TryGetValue(chaveCache, out int tvAtual))
+                {
+                    var repo = ctx.HttpContext.RequestServices.GetRequiredService<IUsuarioRepository>();
+                    var tv = await repo.ObterTokenVersionAsync(usuarioId);
+                    if (tv is null) { ctx.Fail("Usuário não existe mais."); return; }
+                    tvAtual = tv.Value;
+                    cache.Set(chaveCache, tvAtual, TimeSpan.FromSeconds(30));
+                }
+
+                if (!int.TryParse(tvClaim, out var tvToken) || tvToken != tvAtual)
+                    ctx.Fail("Token revogado (senha trocada ou sessões encerradas).");
             }
         };
     });
@@ -104,6 +133,7 @@ builder.Services.AddAuthorization(opts =>
 });
 
 // Rate limit do login: 10 tentativas por minuto por IP (contra força bruta)
+// + um limite geral por IP para toda a API (fase 4), janela deslizante contra rajada.
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -115,7 +145,18 @@ builder.Services.AddRateLimiter(o =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
         }));
+    o.AddPolicy("api", ctx => RateLimitPartition.GetSlidingWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+        _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("Api:RequisicoesPorMinuto", 300),
+            Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 4,
+            QueueLimit = 0,
+        }));
 });
+
+builder.Services.AddMemoryCache();
 
 // CORS (front local em dev)
 builder.Services.AddCors(options =>
@@ -220,7 +261,42 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-// Remover headers de stack
+// Correlação: todo pedido ganha um X-Correlation-Id (usa o que vier do cliente, senão gera um
+// novo), devolvido na resposta e disponível pros logs/handler de erro amarrarem tudo da mesma
+// requisição — essencial pra investigar um erro relatado pelo usuário sem reproduzir na hora.
+app.Use(async (ctx, next) =>
+{
+    var correlacao = ctx.Request.Headers.TryGetValue("X-Correlation-Id", out var existente) && !string.IsNullOrWhiteSpace(existente)
+        ? existente.ToString()
+        : Guid.NewGuid().ToString("n");
+    ctx.Items["CorrelationId"] = correlacao;
+    ctx.Response.Headers["X-Correlation-Id"] = correlacao;
+    using (app.Logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlacao }))
+        await next();
+});
+
+// Exception handler global: nunca vaza stack trace/detalhe interno pro cliente; devolve
+// ProblemDetails com o CorrelationId pra achar o erro de verdade no log do servidor.
+app.UseExceptionHandler(builder2 => builder2.Run(async ctx =>
+{
+    var feature = ctx.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>();
+    var correlacao = ctx.Items["CorrelationId"]?.ToString();
+    if (feature?.Error is { } ex)
+        app.Logger.LogError(ex, "Erro não tratado em {Path}. CorrelationId={CorrelationId}", feature.Path, correlacao);
+
+    ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    ctx.Response.ContentType = "application/problem+json";
+    await ctx.Response.WriteAsJsonAsync(new
+    {
+        type = "about:blank",
+        title = "Erro interno.",
+        status = 500,
+        correlationId = correlacao
+    });
+}));
+
+// Headers de segurança — a API não serve HTML próprio, mas Swagger/erros podem renderizar algo
+// no navegador, então CSP restritiva por padrão mesmo assim.
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers.Remove("X-Powered-By");
@@ -228,6 +304,10 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["X-Frame-Options"] = "DENY";
     ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    ctx.Response.Headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
+    if (!app.Environment.IsDevelopment())
+        ctx.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
     await next();
 });
 

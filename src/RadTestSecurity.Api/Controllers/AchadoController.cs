@@ -10,7 +10,7 @@ namespace RadTestSecurity.Api.Controllers;
 [ApiController]
 [Route("api/achados")]
 [Authorize]
-public class AchadoController(IAchadoService aService, IVarreduraService aVarredura, IAlvoRepository aAlvoRepo) : ControllerBase
+public class AchadoController(IAchadoService aService, IVarreduraService aVarredura, IAlvoRepository aAlvoRepo) : BaseController
 {
     // O token do RadTest carrega o id do usuário em "sub" (igual aos outros controllers).
     private int UsuarioId => int.Parse(User.FindFirst("sub")?.Value ?? "0");

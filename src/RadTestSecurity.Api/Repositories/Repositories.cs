@@ -13,6 +13,14 @@ public interface IUsuarioRepository
     Task<Usuario?> BuscarPorEmailAsync(string aEmail);
     Task<Usuario?> BuscarPorIdAsync(int aId);
     Task<int> CriarAsync(Usuario aUsuario);
+
+    /// <summary>Fase 4: lockout progressivo. Zera as tentativas em qualquer login bem-sucedido.</summary>
+    Task RegistrarLoginFalhoAsync(int aUsuarioId, DateTime? aBloqueadoAte);
+    Task RegistrarLoginOkAsync(int aUsuarioId);
+
+    /// <summary>Fase 4: revogação de JWT — trocar a senha ou "sair de todos" incrementa.</summary>
+    Task<int> IncrementarTokenVersionAsync(int aUsuarioId);
+    Task<int?> ObterTokenVersionAsync(int aUsuarioId);
 }
 
 public interface IAlvoRepository
@@ -127,6 +135,40 @@ public class UsuarioRepository(IConfiguration aConfiguration) : IUsuarioReposito
             OUTPUT INSERTED.Id
             VALUES (@Nome, @Email, @SenhaHash, @Papel, 1, GETUTCDATE())
             """, aUsuario);
+    }
+
+    public async Task RegistrarLoginFalhoAsync(int aUsuarioId, DateTime? aBloqueadoAte)
+    {
+        using var conn = Conn();
+        await conn.ExecuteAsync("""
+            UPDATE Usuario SET TentativasFalhas = TentativasFalhas + 1, BloqueadoAte = @BloqueadoAte
+             WHERE Id = @Id
+            """, new { Id = aUsuarioId, BloqueadoAte = aBloqueadoAte });
+    }
+
+    public async Task RegistrarLoginOkAsync(int aUsuarioId)
+    {
+        using var conn = Conn();
+        await conn.ExecuteAsync(
+            "UPDATE Usuario SET TentativasFalhas = 0, BloqueadoAte = NULL WHERE Id = @Id",
+            new { Id = aUsuarioId });
+    }
+
+    public async Task<int> IncrementarTokenVersionAsync(int aUsuarioId)
+    {
+        using var conn = Conn();
+        return await conn.ExecuteScalarAsync<int>("""
+            UPDATE Usuario SET TokenVersion = TokenVersion + 1
+            OUTPUT inserted.TokenVersion
+            WHERE Id = @Id
+            """, new { Id = aUsuarioId });
+    }
+
+    public async Task<int?> ObterTokenVersionAsync(int aUsuarioId)
+    {
+        using var conn = Conn();
+        return await conn.ExecuteScalarAsync<int?>(
+            "SELECT TokenVersion FROM Usuario WHERE Id = @Id", new { Id = aUsuarioId });
     }
 }
 

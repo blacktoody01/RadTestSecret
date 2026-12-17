@@ -16,7 +16,7 @@ namespace RadTestSecurity.Api.Controllers;
 [ApiController]
 [Route("api/laudos")]
 [Authorize(Roles = "Analista,Admin")]
-public class LaudoController(ILaudoService aLaudoService) : ControllerBase
+public class LaudoController(ILaudoService aLaudoService) : BaseController
 {
     [HttpGet("checkagem/{runId:int}")]
     public Task<IActionResult> Checkagem(int runId, [FromQuery] string? formato) =>

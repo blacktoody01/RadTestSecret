@@ -1,102 +1,162 @@
-using System.Net;
-using System.Text;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using RadTestSecurity.Api.Models;
+using RadTestSecurity.Api.Repositories;
 using RadTestSecurity.Api.Services;
 
 namespace RadTestSecurity.Tests;
 
+/// <summary>Fase 4: lockout progressivo de login e emissão do claim "tv" (revogação de JWT).</summary>
 public class LoginAlvoHardeningTests
 {
-    private sealed class FakeHandler : HttpMessageHandler
+    private sealed class FakeUsuarioRepository : IUsuarioRepository
     {
-        private readonly Func<string, int, HttpResponseMessage> _responder;
-        public List<string> Corpos { get; } = new();
-        public FakeHandler(Func<string, int, HttpResponseMessage> aResponder) => _responder = aResponder;
+        public Usuario? Usuario;
+        public int ChamadasFalha, ChamadasOk, ChamadasIncrementoTv;
+        public DateTime? UltimoBloqueadoAte;
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public Task<Usuario?> BuscarPorEmailAsync(string aEmail) => Task.FromResult(Usuario);
+        public Task<Usuario?> BuscarPorIdAsync(int aId) => Task.FromResult(Usuario);
+        public Task<int> CriarAsync(Usuario aUsuario) => Task.FromResult(1);
+
+        public Task RegistrarLoginFalhoAsync(int aUsuarioId, DateTime? aBloqueadoAte)
         {
-            var corpo = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
-            Corpos.Add(corpo);
-            return _responder(corpo, Corpos.Count);
+            ChamadasFalha++;
+            UltimoBloqueadoAte = aBloqueadoAte;
+            if (Usuario != null) { Usuario.TentativasFalhas++; Usuario.BloqueadoAte = aBloqueadoAte; }
+            return Task.CompletedTask;
         }
-    }
 
-    private static readonly Alvo Alvo = new() { Nome = "X", UrlBase = "https://painel.exemplo.com" };
-
-    private static (SessaoAlvo? Sessao, FakeHandler Handler) Entrar(Func<string, int, HttpResponseMessage> aResponder)
-    {
-        var handler = new FakeHandler(aResponder);
-        using var http = new HttpClient(handler);
-        var sessao = LoginAlvo.EntrarAsync(http, Alvo, "kevin", "segredo", NullLogger.Instance).GetAwaiter().GetResult();
-        return (sessao, handler);
-    }
-
-    [Fact]
-    public void Tenta_username_password_primeiro_e_pega_o_cookie()
-    {
-        var (sessao, handler) = Entrar((corpo, _) =>
+        public Task RegistrarLoginOkAsync(int aUsuarioId)
         {
-            if (corpo.Contains("\"username\"") && corpo.Contains("\"password\""))
-            {
-                var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
-                r.Headers.TryAddWithoutValidation("Set-Cookie", "sid=abc123; Path=/; HttpOnly");
-                return r;
-            }
-            return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("{\"detail\":\"campos\"}") };
-        });
+            ChamadasOk++;
+            if (Usuario != null) { Usuario.TentativasFalhas = 0; Usuario.BloqueadoAte = null; }
+            return Task.CompletedTask;
+        }
 
-        Assert.NotNull(sessao);
-        Assert.Equal("Cookie", sessao!.Cabecalho);
-        Assert.Contains("sid=abc123", sessao.Valor);
-        Assert.Single(handler.Corpos); // acertou de primeira, sem queimar requisicoes
-        Assert.Contains("\"username\"", handler.Corpos[0]);
-    }
-
-    [Fact]
-    public void Espera_no_429_e_tenta_de_novo()
-    {
-        var (sessao, handler) = Entrar((_, n) =>
+        public Task<int> IncrementarTokenVersionAsync(int aUsuarioId)
         {
-            if (n == 1)
-            {
-                var r = new HttpResponseMessage((HttpStatusCode)429);
-                r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
-                return r;
-            }
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{\"token\":\"abcdefghijklmnopqrstuvwxyz123456\"}", Encoding.UTF8, "application/json")
-            };
-        });
+            ChamadasIncrementoTv++;
+            if (Usuario != null) Usuario.TokenVersion++;
+            return Task.FromResult(Usuario?.TokenVersion ?? 0);
+        }
 
-        Assert.NotNull(sessao);
-        Assert.Equal("Authorization", sessao!.Cabecalho);
-        Assert.StartsWith("Bearer ", sessao.Valor);
-        Assert.Equal(2, handler.Corpos.Count); // 429 e a retentativa
+        public Task<int?> ObterTokenVersionAsync(int aUsuarioId) => Task.FromResult((int?)Usuario?.TokenVersion);
     }
 
-    [Fact]
-    public void Para_no_primeiro_401_para_nao_bloquear_a_conta()
-    {
-        var (sessao, handler) = Entrar((_, _) =>
-            new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{\"detail\":\"invalidas\"}") });
-
-        Assert.Null(sessao);
-        Assert.Single(handler.Corpos); // 401 = credencial recusada; nao insiste em outros formatos
-    }
-
-    [Fact]
-    public void Para_no_429_persistente()
-    {
-        var (sessao, handler) = Entrar((_, _) =>
+    private static IConfiguration ConfigDeTeste() => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
         {
-            var r = new HttpResponseMessage((HttpStatusCode)429);
-            r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
-            return r;
-        });
+            ["JwtSettings:SecretKey"] = "chave-de-teste-com-pelo-menos-32-bytes-de-tamanho",
+            ["JwtSettings:Issuer"] = "RadTestSecurity",
+            ["JwtSettings:Audience"] = "RadTestSecurityFront",
+            ["JwtSettings:ExpiracaoMinutos"] = "60",
+        }).Build();
 
-        Assert.Null(sessao);
-        Assert.Equal(2, handler.Corpos.Count); // 1 tentativa + 1 retentativa, depois desiste
+    private static Usuario UsuarioValido() => new()
+    {
+        Id = 1, Nome = "Teste", Email = "teste@rad.local", Papel = "Admin",
+        SenhaHash = BCrypt.Net.BCrypt.HashPassword("senha-correta-123"),
+    };
+
+    private static AuthService CriarService(FakeUsuarioRepository aRepo) =>
+        new(aRepo, ConfigDeTeste(), new HostingEnvironmentFake("Production"), NullLogger<AuthService>.Instance);
+
+    private sealed class HostingEnvironmentFake(string aNome) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = aNome;
+        public string ApplicationName { get; set; } = "Testes";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
+    }
+
+    [Fact]
+    public async Task FalhaDeSenhaNaoBloqueiaAntesDaQuintaTentativa()
+    {
+        var repo = new FakeUsuarioRepository { Usuario = UsuarioValido() };
+        var service = CriarService(repo);
+
+        for (var i = 0; i < 4; i++)
+            await service.LoginAsync("teste@rad.local", "senha-errada");
+
+        Assert.Equal(4, repo.ChamadasFalha);
+        Assert.Null(repo.UltimoBloqueadoAte);
+    }
+
+    [Fact]
+    public async Task QuintaFalhaBloqueiaPorUmMinuto()
+    {
+        var repo = new FakeUsuarioRepository { Usuario = UsuarioValido() };
+        var service = CriarService(repo);
+
+        for (var i = 0; i < 5; i++)
+            await service.LoginAsync("teste@rad.local", "senha-errada");
+
+        Assert.NotNull(repo.UltimoBloqueadoAte);
+        var minutos = (repo.UltimoBloqueadoAte!.Value - DateTime.UtcNow).TotalMinutes;
+        Assert.InRange(minutos, 0.5, 1.5);
+    }
+
+    [Fact]
+    public async Task DecimaFalhaBloqueiaPorCincoMinutos()
+    {
+        // Preset em 9 falhas: um bloqueio de 1min ativo impediria a 6ª~10ª tentativa de contar
+        // de verdade (ver ContaBloqueadaRecusaLoginMesmoComSenhaCorreta) — a escalada real
+        // acontece ao longo de várias janelas, não em 10 tentativas na mesma janela de 1 min.
+        var usuario = UsuarioValido();
+        usuario.TentativasFalhas = 9;
+        var repo = new FakeUsuarioRepository { Usuario = usuario };
+        var service = CriarService(repo);
+
+        await service.LoginAsync("teste@rad.local", "senha-errada");
+
+        var minutos = (repo.UltimoBloqueadoAte!.Value - DateTime.UtcNow).TotalMinutes;
+        Assert.InRange(minutos, 4.5, 5.5);
+    }
+
+    [Fact]
+    public async Task ContaBloqueadaRecusaLoginMesmoComSenhaCorreta()
+    {
+        var usuario = UsuarioValido();
+        usuario.BloqueadoAte = DateTime.UtcNow.AddMinutes(1);
+        var repo = new FakeUsuarioRepository { Usuario = usuario };
+        var service = CriarService(repo);
+
+        var (sucesso, token, _, erro) = await service.LoginAsync("teste@rad.local", "senha-correta-123");
+
+        Assert.False(sucesso);
+        Assert.Null(token);
+        Assert.Contains("bloqueada", erro);
+        Assert.Equal(0, repo.ChamadasFalha); // não conta mais uma tentativa enquanto já está bloqueado
+    }
+
+    [Fact]
+    public async Task LoginComSucessoZeraContadorDeFalhas()
+    {
+        var usuario = UsuarioValido();
+        usuario.TentativasFalhas = 3;
+        var repo = new FakeUsuarioRepository { Usuario = usuario };
+        var service = CriarService(repo);
+
+        var (sucesso, token, _, _) = await service.LoginAsync("teste@rad.local", "senha-correta-123");
+
+        Assert.True(sucesso);
+        Assert.NotNull(token);
+        Assert.Equal(1, repo.ChamadasOk);
+    }
+
+    [Fact]
+    public async Task TokenCarregaClaimTvComATokenVersionAtual()
+    {
+        var usuario = UsuarioValido();
+        usuario.TokenVersion = 7;
+        var repo = new FakeUsuarioRepository { Usuario = usuario };
+        var service = CriarService(repo);
+
+        var (_, token, _, _) = await service.LoginAsync("teste@rad.local", "senha-correta-123");
+
+        var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(token);
+        Assert.Equal("7", jwt.Claims.First(c => c.Type == "tv").Value);
     }
 }

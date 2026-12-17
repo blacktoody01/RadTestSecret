@@ -10,6 +10,9 @@ public class Usuario
     public bool Ativo { get; set; } = true;
     public DateTime CriadoEm { get; set; }
     public DateTime? AlteradoEm { get; set; }
+    public int TentativasFalhas { get; set; }
+    public DateTime? BloqueadoAte { get; set; }
+    public int TokenVersion { get; set; }
 }
 
 public class Conector

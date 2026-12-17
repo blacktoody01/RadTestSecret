@@ -7,7 +7,7 @@ namespace RadTestSecurity.Api.Controllers;
 [ApiController]
 [Route("api/recon")]
 [Authorize]
-public class ReconController(IReconService aService) : ControllerBase
+public class ReconController(IReconService aService) : BaseController
 {
     private int UsuarioId => int.Parse(User.FindFirst("sub")?.Value ?? "0");
 

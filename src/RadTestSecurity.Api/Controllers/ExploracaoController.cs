@@ -8,7 +8,7 @@ namespace RadTestSecurity.Api.Controllers;
 [ApiController]
 [Route("api/exploracao")]
 [Authorize]
-public class ExploracaoController(IExploracaoService aService) : ControllerBase
+public class ExploracaoController(IExploracaoService aService) : BaseController
 {
     private int UsuarioId => int.Parse(User.FindFirst("sub")?.Value ?? "0");
 

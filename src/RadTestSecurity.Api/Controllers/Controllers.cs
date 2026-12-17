@@ -14,7 +14,7 @@ namespace RadTestSecurity.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public class AuthController(IAuthService aAuthService) : ControllerBase
+public class AuthController(IAuthService aAuthService) : BaseController
 {
     [HttpPost("login")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("login")]
@@ -53,7 +53,7 @@ public class AuthController(IAuthService aAuthService) : ControllerBase
 [Authorize]
 public class AlvoController(
     IAlvoService aAlvoService,
-    IAlvoRepository aAlvoRepo) : ControllerBase
+    IAlvoRepository aAlvoRepo) : BaseController
 {
     [HttpGet]
     public async Task<IActionResult> Listar() =>
@@ -191,7 +191,7 @@ public class AlvoController(
 [ApiController]
 [Route("api/checkagens")]
 [Authorize]
-public class CheckagemController(ICheckService aCheckService) : ControllerBase
+public class CheckagemController(ICheckService aCheckService) : BaseController
 {
     [HttpPost]
     [Authorize(Roles = "Analista,Admin")]
@@ -221,7 +221,7 @@ public class CheckagemController(ICheckService aCheckService) : ControllerBase
 [ApiController]
 [Route("api/dast")]
 [Authorize]
-public class DastController(IDastService aDastService) : ControllerBase
+public class DastController(IDastService aDastService) : BaseController
 {
     [HttpPost]
     [Authorize(Roles = "Analista,Admin")]
@@ -269,7 +269,7 @@ public class DastController(IDastService aDastService) : ControllerBase
 [ApiController]
 [Route("api/carga")]
 [Authorize]
-public class CargaController(ICargaService aCargaService) : ControllerBase
+public class CargaController(ICargaService aCargaService) : BaseController
 {
     [HttpPost]
     [Authorize(Roles = "Analista,Admin")]
@@ -318,7 +318,7 @@ public class CargaController(ICargaService aCargaService) : ControllerBase
 [ApiController]
 [Route("api/provas")]
 [Authorize]
-public class ProvaNavegadorController(IProvaNavegadorService aProvaService) : ControllerBase
+public class ProvaNavegadorController(IProvaNavegadorService aProvaService) : BaseController
 {
     [HttpPost("navegador")]
     [Authorize(Roles = "Analista,Admin,Viewer")]
@@ -343,7 +343,7 @@ public class ProvaNavegadorController(IProvaNavegadorService aProvaService) : Co
 [ApiController]
 [Route("api/validacoes")]
 [Authorize]
-public class ValidacaoController(IValidacaoService aValidacaoService) : ControllerBase
+public class ValidacaoController(IValidacaoService aValidacaoService) : BaseController
 {
     [HttpPost]
     [Authorize(Roles = "Analista,Admin")]
@@ -383,7 +383,7 @@ public class ValidacaoController(IValidacaoService aValidacaoService) : Controll
 [ApiController]
 [Route("api/dashboard")]
 [Authorize]
-public class DashboardController(IRunRepository aRunRepo) : ControllerBase
+public class DashboardController(IRunRepository aRunRepo) : BaseController
 {
     [HttpGet]
     public async Task<IActionResult> ObterDashboard([FromQuery] int? alvoId)
@@ -408,7 +408,7 @@ public class DashboardController(IRunRepository aRunRepo) : ControllerBase
 [ApiController]
 [Route("api/historico")]
 [Authorize]
-public class HistoricoController(IRunRepository aRunRepo) : ControllerBase
+public class HistoricoController(IRunRepository aRunRepo) : BaseController
 {
     [HttpGet]
     public async Task<IActionResult> Listar([FromQuery] int? alvoId, [FromQuery] int limite = 100) =>
@@ -446,7 +446,7 @@ public class HistoricoController(IRunRepository aRunRepo) : ControllerBase
 [ApiController]
 [Route("api/playbooks")]
 [Authorize]
-public class PlaybookController(IPlaybookRepository aPlaybookRepo) : ControllerBase
+public class PlaybookController(IPlaybookRepository aPlaybookRepo) : BaseController
 {
     [HttpGet]
     public async Task<IActionResult> Listar()
@@ -480,7 +480,7 @@ public class ConfiguracaoController(
     IConfiguracaoRepository aConfigRepo,
     CredencialLabProtector aProtector,
     IConfiguration aConfig,
-    ILogger<ConfiguracaoController> aLogger) : ControllerBase
+    ILogger<ConfiguracaoController> aLogger) : BaseController
 {
     [HttpGet]
     public async Task<IActionResult> Listar()
@@ -582,7 +582,7 @@ public class ConfiguracaoController(
 [ApiController]
 [Route("api/sqli-lab")]
 [Authorize]
-public class SqliLabController(ISqliLabService aSqliLabService) : ControllerBase
+public class SqliLabController(ISqliLabService aSqliLabService) : BaseController
 {
     [HttpPost]
     [Authorize(Roles = "Analista,Admin")]
@@ -626,7 +626,7 @@ public class SqliLabController(ISqliLabService aSqliLabService) : ControllerBase
 [ApiController]
 [Route("api/arquivos")]
 [Authorize]
-public class ArquivosController(IArquivosService aArquivosService) : ControllerBase
+public class ArquivosController(IArquivosService aArquivosService) : BaseController
 {
     /// <summary>multipart/form-data: campos do formulário + .zip opcional da pasta de publicação.</summary>
     [HttpPost]
@@ -679,7 +679,7 @@ public class ArquivosController(IArquivosService aArquivosService) : ControllerB
 [ApiController]
 [Route("api/varreduras")]
 [Authorize]
-public class VarreduraController(IVarreduraService aVarreduraService) : ControllerBase
+public class VarreduraController(IVarreduraService aVarreduraService) : BaseController
 {
     private int UsuarioId => int.Parse(User.FindFirst("sub")!.Value);
 
@@ -750,7 +750,7 @@ public class VarreduraController(IVarreduraService aVarreduraService) : Controll
 
 [ApiController]
 [Route("health")]
-public class HealthController : ControllerBase
+public class HealthController : BaseController
 {
     [HttpGet]
     [AllowAnonymous]

@@ -23,13 +23,35 @@ public class AuthService(
     /// Hash BCrypt da senha inicial dos scripts de seed. Só vale em Development; a senha em si não fica no código.
     internal const string HashSenhaSeed = "$2a$11$u7gpwru1KUKiShZWoFfRL.d9K.fXOz3qxGU3LfwnrOB9TkBuTojZK";
 
+    /// <summary>Lockout progressivo: 5 falhas → 1min, 10 → 5min, 20 → 30min. Abaixo de 5, não bloqueia.</summary>
+    private static DateTime? CalcularBloqueio(int aTentativas) => aTentativas switch
+    {
+        >= 20 => DateTime.UtcNow.AddMinutes(30),
+        >= 10 => DateTime.UtcNow.AddMinutes(5),
+        >= 5  => DateTime.UtcNow.AddMinutes(1),
+        _     => null,
+    };
+
     public async Task<(bool Sucesso, string? Token, Usuario? Usuario, string? Erro)> LoginAsync(string aEmail, string aSenha)
     {
         try
         {
             var usuario = await aUsuarioRepo.BuscarPorEmailAsync((aEmail ?? "").Trim());
+
+            if (usuario?.BloqueadoAte is { } bloqueadoAte && bloqueadoAte > DateTime.UtcNow)
+            {
+                var minutos = Math.Ceiling((bloqueadoAte - DateTime.UtcNow).TotalMinutes);
+                return (false, null, null, $"Conta temporariamente bloqueada por excesso de tentativas. Tente de novo em {minutos:0} min.");
+            }
+
             if (usuario == null || string.IsNullOrEmpty(aSenha) || !BCrypt.Net.BCrypt.Verify(aSenha, usuario.SenhaHash))
+            {
+                if (usuario != null)
+                    await aUsuarioRepo.RegistrarLoginFalhoAsync(usuario.Id, CalcularBloqueio(usuario.TentativasFalhas + 1));
                 return (false, null, null, "Credenciais inválidas.");
+            }
+
+            await aUsuarioRepo.RegistrarLoginOkAsync(usuario.Id);
 
             if (BCrypt.Net.BCrypt.Verify(aSenha, HashSenhaSeed))
             {
@@ -73,6 +95,7 @@ public class AuthService(
             new System.Security.Claims.Claim("nome",  aUsuario.Nome),
             new System.Security.Claims.Claim("papel", aUsuario.Papel),
             new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, aUsuario.Papel),
+            new System.Security.Claims.Claim("tv", aUsuario.TokenVersion.ToString()),
         };
 
         var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(
