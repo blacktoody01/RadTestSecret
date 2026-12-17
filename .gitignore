@@ -1,0 +1,46 @@
+# Secrets e configurações sensíveis — nunca commitar
+.env
+.env.*
+!.env.example
+appsettings.Database.json
+appsettings.Production.json
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+
+# Build outputs (.NET)
+bin/
+obj/
+TestResults/
+*.nupkg
+
+# Front (Node/Vite)
+node_modules/
+dist/
+dist-ssr/
+
+# Relatórios gerados em runtime (NBomber, ZAP, laudos)
+reports/
+tools/zap/reports/
+
+# Logs
+logs/
+*.log
+
+# VS / IDEs
+.vs/
+.idea/
+*.user
+*.suo
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Senha local de desenvolvimento — nunca commitar
+SENHA-LOCAL.txt

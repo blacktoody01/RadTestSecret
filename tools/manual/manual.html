@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Manual RAD RadTestSecurity</title>
+  <style>
+    @page { size: A4; margin: 16mm 14mm 18mm 14mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      color: #1A2530;
+      font-size: 11.5pt;
+      line-height: 1.45;
+      margin: 0;
+    }
+    h1 { color: #003570; font-size: 26pt; margin: 0 0 6px; }
+    h2 {
+      color: #004C99;
+      font-size: 16pt;
+      border-bottom: 2px solid #004C99;
+      padding-bottom: 4px;
+      page-break-before: always;
+      margin-top: 0;
+    }
+    h2.primeiro { page-break-before: avoid; }
+    h3 { color: #003570; font-size: 12.5pt; margin: 18px 0 8px; }
+    p, li { margin: 6px 0; }
+    .capa {
+      page-break-after: always;
+      min-height: 240mm;
+      background: linear-gradient(160deg, #003570 0%, #004C99 55%, #0062C4 100%);
+      color: #fff;
+      padding: 36mm 18mm;
+      margin: -16mm -14mm;
+    }
+    .capa small { letter-spacing: 2px; text-transform: uppercase; opacity: .75; }
+    .capa h1 { color: #fff; font-size: 32pt; margin-top: 18px; }
+    .capa .sub { font-size: 14pt; opacity: .9; margin-bottom: 40px; }
+    .meta { margin-top: 50px; font-size: 11pt; opacity: .85; }
+    .shot {
+      width: 100%;
+      border: 1px solid #d5deea;
+      border-radius: 8px;
+      box-shadow: 0 4px 14px rgba(0,76,153,.12);
+      margin: 8px 0 14px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5pt; margin: 10px 0 16px; }
+    th, td { border: 1px solid #d5deea; padding: 7px 8px; text-align: left; vertical-align: top; }
+    th { background: #1a4a8a; color: #fff; }
+    tr:nth-child(even) td { background: #f4f7fb; }
+    .box {
+      background: #F0F4F8;
+      border-left: 4px solid #004C99;
+      padding: 10px 12px;
+      border-radius: 0 8px 8px 0;
+      margin: 10px 0 14px;
+    }
+    .warn {
+      background: #FFF8E6;
+      border-left-color: #C47D00;
+    }
+    .danger {
+      background: #FFEBEB;
+      border-left-color: #C62828;
+    }
+    .ok { background: #E6F7F3; border-left-color: #0B8F6E; }
+    code { font-family: Consolas, "Courier New", monospace; font-size: 10pt; background: #eef3f8; padding: 1px 5px; border-radius: 4px; }
+    .footer-note { font-size: 9.5pt; color: #4A5568; }
+    ul.opcoes { padding-left: 18px; }
+    ul.opcoes li { margin-bottom: 7px; }
+  </style>
+</head>
+<body>
+
+  <div class="capa">
+    <small>RADINFO · Segurança ofensiva controlada</small>
+    <h1>Manual do usuário<br>RAD RadTestSecurity</h1>
+    <p class="sub">Como usar cada tela: login, alvos, checagem defensiva, DAST, carga, histórico, playbooks e configurações.</p>
+    <div class="meta">
+      Versão 1.0 · Setembro 2026<br>
+      Front: http://localhost:5173<br>
+      API: http://localhost:5189<br>
+      Usuário seed: admin@radinfo.com.br
+    </div>
+  </div>
+
+  <h2 class="primeiro">1. O que é a plataforma</h2>
+  <p>O <strong>RAD RadTestSecurity</strong> é a ferramenta interna da RADINFO para medir segurança e performance de aplicações do time — em especial APIs ASP.NET Core e fronts estáticos no IIS.</p>
+  <p>Há três tipos de execução, sempre contra um <strong>alvo</strong> cadastrado:</p>
+  <table>
+    <tr><th>Módulo</th><th>O que faz</th><th>Risco</th></tr>
+    <tr><td>Checagem defensiva</td><td>Lê headers, HTTPS, JWT, health e configs. Não ataca.</td><td>Baixo</td></tr>
+    <tr><td>Ataque DAST</td><td>Scan ativo via OWASP ZAP (SQLi, XSS, CSRF, JWT…).</td><td>Alto — só em ambiente autorizado</td></tr>
+    <tr><td>Carga e Stress</td><td>Dispara VUs com NBomber e mede p50/p95/p99, RPS e erro.</td><td>Médio — exige AutorizadoParaCarga</td></tr>
+  </table>
+  <div class="box">
+    <strong>Papéis:</strong> Viewer só consulta · Analista inicia checagem/DAST/carga · Admin cadastra alvos e altera limites.
+  </div>
+
+  <h2>2. Como entrar</h2>
+  <p>Abra <code>http://localhost:5173</code>. A API precisa estar em <code>http://localhost:5189</code>.</p>
+  <img class="shot" src="shots/01-login.png" alt="Tela de login" />
+  <h3>Opções da tela</h3>
+  <ul class="opcoes">
+    <li><strong>Email</strong> — usuário cadastrado na tabela <code>Usuario</code>. Seed: <code>admin@radinfo.com.br</code>.</li>
+    <li><strong>Senha</strong> — a senha inicial é definida localmente (trocar no primeiro uso).</li>
+    <li><strong>Entrar</strong> — chama <code>POST /api/auth/login</code>, grava o JWT em <code>sessionStorage</code> (não usa localStorage) e abre o sistema.</li>
+  </ul>
+  <div class="box warn">Mensagem de erro é genérica (“Credenciais inválidas”) para não enumerar usuário. O login é auditado em <code>AuditLog</code>.</div>
+
+  <h2>3. Navegação e alvo ativo</h2>
+  <p>Depois do login, a barra azul da esquerda é o menu principal. No topo dela está o seletor <strong>Alvo ativo</strong> — quase todas as telas usam esse alvo.</p>
+  <img class="shot" src="shots/02-dashboard.png" alt="Visão geral com alvo selecionado" />
+  <h3>Itens do menu</h3>
+  <table>
+    <tr><th>Menu</th><th>Rota</th><th>Para que serve</th></tr>
+    <tr><td>Visão Geral</td><td>/</td><td>Score, cards de falhas e últimas execuções</td></tr>
+    <tr><td>Alvos</td><td>/alvos</td><td>Cadastrar sistemas (URL, ambiente, rotas)</td></tr>
+    <tr><td>Checagem Def.</td><td>/checkagem</td><td>Rodar os 25 controles defensivos</td></tr>
+    <tr><td>Ataque DAST</td><td>/dast</td><td>Scan ativo OWASP ZAP</td></tr>
+    <tr><td>Carga &amp; Stress</td><td>/carga</td><td>Teste de carga NBomber</td></tr>
+    <tr><td>Histórico</td><td>/historico</td><td>Todas as runs, comparar 2, exportar CSV</td></tr>
+    <tr><td>Playbooks</td><td>/playbooks</td><td>Lista de controles por tipo de app</td></tr>
+    <tr><td>Configurações</td><td>/config</td><td>Limites globais e papéis</td></tr>
+  </table>
+  <h3>Barra superior</h3>
+  <ul class="opcoes">
+    <li><strong>Alvo · Ambiente</strong> — confirma o alvo escolhido na sidebar (Dev verde, Homolog amarelo, Cliente vermelho).</li>
+    <li><strong>Lua / sol</strong> — alterna tema claro e escuro.</li>
+    <li><strong>Sino</strong> — reserva de notificações.</li>
+    <li><strong>Avatar</strong> — mostra e-mail e <strong>Sair</strong> (apaga o token).</li>
+  </ul>
+
+  <h2>4. Visão Geral</h2>
+  <p>Resumo do alvo ativo. Sem alvo, aparece o aviso para selecionar um na sidebar.</p>
+  <ul class="opcoes">
+    <li><strong>Atualizar</strong> — recarrega dashboard e última checagem.</li>
+    <li><strong>Medidor Segurança</strong> — score 0–100 da última checagem (verde ≥ 80, amarelo ≥ 60, vermelho abaixo).</li>
+    <li><strong>Medidor Performance</strong> — reservado para a última carga (p95 / taxa de erro).</li>
+    <li><strong>Última Checagem</strong> — status (Aguardando, Rodando, Concluído, Erro) e data.</li>
+    <li><strong>Cards</strong> — quantos controles passaram, falharam, avisos e alertas DAST.</li>
+    <li><strong>Últimas Execuções</strong> — jobs recentes de Checkagem, Dast e Carga com resumo (score, alertas, p95).</li>
+  </ul>
+
+  <h2>5. Alvos</h2>
+  <p>Cadastro dos sistemas que serão checados, atacados ou medidos. Só <strong>Analista/Admin</strong> cria e edita; só <strong>Admin</strong> desativa.</p>
+  <img class="shot" src="shots/03-alvos.png" alt="Lista de alvos" />
+  <h3>Opções de cada card</h3>
+  <ul class="opcoes">
+    <li><strong>+ Novo alvo</strong> — nome, código interno, URL base, ambiente (Dev / Homolog / Cliente), tipo, conector, health path, Swagger, RPS máximo e flag <em>Autorizado para carga</em>.</li>
+    <li><strong>Lápis</strong> — editar o alvo (código interno não muda).</li>
+    <li><strong>Lista</strong> — gerenciar rotas (método, caminho, pública/autenticada, PermiteCarga, PermiteDAST). Dá para importar as rotas conhecidas do conector.</li>
+    <li><strong>Sinal / Wi-Fi</strong> — testa <code>GET {url}{health}</code> e mostra se conectou.</li>
+    <li><strong>Lixeira</strong> — desativa o alvo (não apaga histórico).</li>
+  </ul>
+  <div class="box">
+    O conector <strong>Gestão de Descontos</strong> já traz rotas típicas (health, login, /api/descontos). O <strong>Genérico</strong> traz só health e raiz. Rotas com <em>PermiteAtaque</em> são obrigatórias para DAST; <em>PermiteCarga</em> para o NBomber.
+  </div>
+
+  <h2>6. Checagem defensiva</h2>
+  <p>Executa até 25 controles (HTTP, API, Front, Config) sem payload de ataque. Gera um score e recomendações.</p>
+  <img class="shot" src="shots/04-checkagem.png" alt="Checagem defensiva" />
+  <h3>Opções</h3>
+  <ul class="opcoes">
+    <li><strong>Playbook</strong> — “Todos os 25 controles” ou um playbook (API ASP.NET, Front estático, Aplicação genérica).</li>
+    <li><strong>Observações</strong> — texto livre gravado na run (ex.: “release 1.4”).</li>
+    <li><strong>Iniciar checagem</strong> — enfileira o job. A barra de progresso atualiza sozinha.</li>
+    <li><strong>Score / status</strong> — resultado da run atual ou da última.</li>
+    <li><strong>Acordeões por categoria</strong> (Http, Api, Front, Config) — código, nome, status, detalhe e recomendação.</li>
+    <li><strong>Histórico deste alvo</strong> — clique numa run para recarregar o detalhe.</li>
+  </ul>
+  <table>
+    <tr><th>Status</th><th>Significado</th></tr>
+    <tr><td>Passou</td><td>Controle em conformidade</td></tr>
+    <tr><td>Falhou</td><td>Falha objetiva (ex.: header ausente)</td></tr>
+    <tr><td>Aviso</td><td>Atenção (HTTP em vez de HTTPS, HSTS só em Dev…)</td></tr>
+    <tr><td>Pulado</td><td>Não aplicável (ex.: cert TLS se a URL não é HTTPS)</td></tr>
+  </table>
+
+  <h2>7. Ataque DAST</h2>
+  <p>Scan ativo com <strong>OWASP ZAP</strong>. Só inicia com confirmação explícita. O alvo precisa ter ao menos uma rota com <em>PermiteAtaque</em>.</p>
+  <img class="shot" src="shots/05-dast.png" alt="Ataque DAST" />
+  <h3>Opções</h3>
+  <ul class="opcoes">
+    <li><strong>Rápido / Completo</strong> — modo do scan (tempo e profundidade).</li>
+    <li><strong>Vetores</strong> — clique no card para ligar/desligar:
+      SQLi, XSS, CSRF, Bypass JWT, IDOR, Business Logic, Path Traversal, Security Misconfig.</li>
+    <li><strong>Iniciar Scan DAST</strong> — abre o diálogo. É obrigatório marcar o checkbox de autorização (ação auditada).</li>
+    <li><strong>Progresso</strong> — percentual, cancelar, contadores Critical / High / Medium / Low.</li>
+    <li><strong>Tabela de alertas</strong> — nome, evidência, categoria, URL/parâmetro e link CWE.</li>
+  </ul>
+  <div class="box danger">
+    Não rode DAST em Cliente/produção sem autorização formal. O ZAP precisa estar instalado (veja <code>tools/zap/README-zap-install.md</code>). Sem ZAP a run termina em Erro.
+  </div>
+
+  <h2>8. Carga e Stress</h2>
+  <p>Usa <strong>NBomber</strong> nas rotas GET com <em>PermiteCarga</em> (ou no health se nenhuma estiver marcada). O alvo precisa de <em>Autorizado para carga</em>.</p>
+  <img class="shot" src="shots/06-carga.png" alt="Carga e Stress" />
+  <h3>Perfis</h3>
+  <table>
+    <tr><th>Perfil</th><th>VUs</th><th>Duração</th><th>Abortar se erro &gt;</th></tr>
+    <tr><td>Fumaça</td><td>5</td><td>60 s</td><td>15%</td></tr>
+    <tr><td>Homolog</td><td>50</td><td>5 min</td><td>15%</td></tr>
+    <tr><td>Pico</td><td>até o teto do alvo / global</td><td>10 min</td><td>10%</td></tr>
+    <tr><td>Custom</td><td>você informa</td><td>você informa</td><td>você informa</td></tr>
+  </table>
+  <ul class="opcoes">
+    <li><strong>Iniciar carga</strong> — pede confirmação. Em ambiente <strong>Cliente</strong> a confirmação é obrigatória e auditada.</li>
+    <li><strong>Cancelar</strong> — interrompe a run em andamento.</li>
+    <li><strong>Métricas</strong> — p50, p95, p99, RPS, taxa de erro e total de requests.</li>
+    <li><strong>Gráfico</strong> — evolução segundo a segundo (aparece durante/após a run).</li>
+  </ul>
+  <div class="box warn">O teto global (VUs / RPS) fica em Configurações. O worker aborta sozinho se a taxa de erro passar do limiar.</div>
+
+  <h2>9. Histórico</h2>
+  <p>Unifica Checkagem, DAST e Carga. Se houver alvo ativo, a lista é filtrada por ele.</p>
+  <img class="shot" src="shots/07-historico.png" alt="Histórico" />
+  <h3>Opções</h3>
+  <ul class="opcoes">
+    <li><strong>Grade (AG Grid)</strong> — colunas Run, Tipo, Alvo, Status, %, Início e Resumo. Dá para ordenar e selecionar linhas.</li>
+    <li><strong>Comparar</strong> — selecione exatamente 2 linhas. Abre lado a lado score, alertas ou p95 conforme o tipo.</li>
+    <li><strong>Exportar CSV</strong> — baixa <code>historico-rad-AAAA-MM-DD.csv</code> (UTF-8) para Excel.</li>
+  </ul>
+
+  <h2>10. Playbooks</h2>
+  <p>Catálogo dos controles. Não executa nada — só consulta. A execução é na Checagem.</p>
+  <img class="shot" src="shots/08-playbooks.png" alt="Playbooks" />
+  <ul class="opcoes">
+    <li><strong>API ASP.NET Core (RAD Padrão)</strong> — 25 controles (HTTP + API + Front + Config).</li>
+    <li><strong>Front Estático IIS</strong> — recorte para Next.js export.</li>
+    <li><strong>Aplicação Genérica</strong> — conjunto mínimo (HTTPS, cert, CORS, health, auth).</li>
+  </ul>
+  <p>Abra o acordeão para ver ordem, código (HTTP-01…), categoria e severidade (Critical / High / Medium / Low).</p>
+
+  <h2>11. Configurações</h2>
+  <img class="shot" src="shots/09-config.png" alt="Configurações" />
+  <h3>Papéis</h3>
+  <ul class="opcoes">
+    <li><strong>Viewer</strong> — dashboard, histórico e resultados.</li>
+    <li><strong>Analista</strong> — inicia checagem, DAST e carga; edita alvos.</li>
+    <li><strong>Admin</strong> — desativa alvos e altera os limites abaixo.</li>
+  </ul>
+  <h3>Limites (só Admin salva)</h3>
+  <table>
+    <tr><th>Chave</th><th>Efeito</th></tr>
+    <tr><td>Carga.VusMaximoGlobal</td><td>Teto de usuários virtuais em qualquer run</td></tr>
+    <tr><td>Carga.RpsMaximoGlobal</td><td>Teto de requisições por segundo</td></tr>
+    <tr><td>Carga.LimiarAbortErroPerc</td><td>% de erro para abortar automaticamente</td></tr>
+    <tr><td>Dast.ZapHost / ZapPorta</td><td>Onde o daemon ZAP escuta (padrão 8090)</td></tr>
+    <tr><td>Dast.TimeoutSegundos</td><td>Tempo máximo de um scan</td></tr>
+    <tr><td>Auth.JwtExpMinutos</td><td>Validade do token (padrão 480 = 8 h)</td></tr>
+  </table>
+  <p>Clique em <strong>Salvar</strong> após editar. Viewer/Analista veem os campos bloqueados.</p>
+
+  <h2>12. Fluxo recomendado</h2>
+  <ol>
+    <li>Cadastre o <strong>Alvo</strong> (URL Dev/Homolog) e importe as rotas do conector.</li>
+    <li>Marque quais rotas permitem <em>carga</em> e quais permitem <em>DAST</em>.</li>
+    <li>Rode a <strong>Checagem defensiva</strong> e trate falhas (headers, HTTPS, JWT, Swagger).</li>
+    <li>Se o ambiente for seu, rode <strong>DAST Rápido</strong> com confirmação.</li>
+    <li>Com <em>Autorizado para carga</em>, comece por <strong>Fumaça</strong> e só depois Homolog/Pico.</li>
+    <li>Compare runs no <strong>Histórico</strong> e exporte CSV para o relatório da sprint.</li>
+  </ol>
+  <div class="box ok">
+    <strong>Subir localmente:</strong><br>
+    API — <code>cd src/RadTestSecurity.Api &amp;&amp; dotnet run --launch-profile http</code><br>
+    UI — <code>cd src/rad-test-security-ui &amp;&amp; npm run dev</code>
+  </div>
+  <p class="footer-note">Capturas geradas em 03/09/2026 no ambiente local RADINFO. Telas reais podem variar conforme o alvo e as runs já executadas.</p>
+
+</body>
+</html>
