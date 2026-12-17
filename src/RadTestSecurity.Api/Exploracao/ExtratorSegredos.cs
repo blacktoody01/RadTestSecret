@@ -5,7 +5,11 @@ namespace RadTestSecurity.Api.Exploracao;
 /// <summary>
 /// ValorBruto existe só para a cadeia PortaBanco cruzar host/porta: nunca sai em Evidencia, log ou DB.
 /// </summary>
-public record SegredoExtraido(string Chave, string ValorMascarado, string Tipo, string ValorBruto = "");
+public record SegredoExtraido(
+    string Chave,
+    string ValorMascarado,
+    string Tipo,
+    [property: System.Text.Json.Serialization.JsonIgnore] string ValorBruto = "");
 
 /// <summary>
 /// Lê um arquivo de configuração vazado (.env, appsettings, web.config, yaml, json)
