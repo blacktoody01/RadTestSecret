@@ -499,6 +499,7 @@ public class DastService(
             VetoresSolicitados = JsonSerializer.Serialize(vetoresValidos)
         };
         var runId = await aRunRepo.CriarDastAsync(run);
+        await aRunRepo.RegistrarMetadadosAsync(MetadadosReprodutibilidade.Capturar("Dast", runId));
 
         await aAuditRepo.RegistrarAsync(new AuditLog
         {

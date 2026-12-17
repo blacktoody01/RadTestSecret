@@ -81,6 +81,9 @@ public interface IRunRepository
     Task AtualizarProgressoSqliLabAsync(int aId, int aProgresso, string aStatus);
     Task ConcluirSqliLabAsync(RunSqliLab aRun);
     Task<long> SalvarResultadoSqliLabAsync(ResultadoSqliLab aResultado);
+
+    /// <summary>Fase 8: o que é preciso pra reproduzir essa execução depois (dbo.RunMetadados).</summary>
+    Task RegistrarMetadadosAsync(RunMetadados aMetadados);
 }
 
 public interface IPlaybookRepository
@@ -779,6 +782,25 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
                 @Conseguiu, @StatusHttp, @TempoRespostaMs, @Detalhe, @Evidencia,
                 @Recomendacao, @Impacto, GETUTCDATE())
             """, aResultado);
+    }
+
+    public async Task RegistrarMetadadosAsync(RunMetadados aMetadados)
+    {
+        using var conn = Conn();
+        await conn.ExecuteAsync("""
+            MERGE RunMetadados WITH (HOLDLOCK) AS alvo
+            USING (SELECT @RunTipo AS RunTipo, @RunId AS RunId) AS novo
+               ON alvo.RunTipo = novo.RunTipo AND alvo.RunId = novo.RunId
+            WHEN MATCHED THEN UPDATE SET
+                FerramentaVersao = @FerramentaVersao, CommitSha = @CommitSha,
+                ZapVersao = COALESCE(@ZapVersao, alvo.ZapVersao),
+                RulesetVersao = COALESCE(@RulesetVersao, alvo.RulesetVersao),
+                Seed = COALESCE(@Seed, alvo.Seed),
+                NivelAgressividade = COALESCE(@NivelAgressividade, alvo.NivelAgressividade)
+            WHEN NOT MATCHED THEN INSERT
+                (RunTipo, RunId, FerramentaVersao, CommitSha, ZapVersao, RulesetVersao, Seed, NivelAgressividade)
+                VALUES (@RunTipo, @RunId, @FerramentaVersao, @CommitSha, @ZapVersao, @RulesetVersao, @Seed, @NivelAgressividade);
+            """, aMetadados);
     }
 }
 
