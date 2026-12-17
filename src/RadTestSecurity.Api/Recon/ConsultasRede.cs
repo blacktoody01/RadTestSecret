@@ -14,15 +14,24 @@ public static class ConsultasRede
         return new HttpClient(handler) { Timeout = aTimeout };
     }
 
-    public static async Task<(HttpStatusCode Status, string Corpo, Dictionary<string, string> Headers)> GetAsync(
-        string aUrl, TimeSpan? aTimeout = null)
+    public static Task<(HttpStatusCode Status, string Corpo, Dictionary<string, string> Headers)> GetAsync(
+        string aUrl, TimeSpan? aTimeout = null) =>
+        GetInternoAsync(aUrl, aTimeout ?? TimeSpan.FromSeconds(10), null);
+
+    public static Task<(HttpStatusCode Status, string Corpo, Dictionary<string, string> Headers)> GetAsync(
+        string aUrl, TimeSpan aTimeout, string? aBearer) =>
+        GetInternoAsync(aUrl, aTimeout, aBearer);
+
+    private static async Task<(HttpStatusCode Status, string Corpo, Dictionary<string, string> Headers)> GetInternoAsync(
+        string aUrl, TimeSpan aTimeout, string? aBearer)
     {
-        using var http = Criar(aTimeout ?? TimeSpan.FromSeconds(10));
+        using var http = Criar(aTimeout);
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, aUrl);
             req.Headers.UserAgent.ParseAdd("RadTestSecurity/1.0 (recon)");
+            if (aBearer != null) req.Headers.Authorization = new("Bearer", aBearer);
             using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
             foreach (var h in resp.Headers) headers[h.Key] = string.Join(", ", h.Value);
             foreach (var h in resp.Content.Headers) headers[h.Key] = string.Join(", ", h.Value);

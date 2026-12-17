@@ -162,6 +162,10 @@ builder.Services.AddScoped<IReconRepository, ReconRepository>();
 builder.Services.AddScoped<IReconService, ReconService>();
 builder.Services.AddSingleton<ReconWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ReconWorker>());
+builder.Services.AddScoped<IExploracaoRepository, ExploracaoRepository>();
+builder.Services.AddScoped<IExploracaoService, ExploracaoService>();
+builder.Services.AddSingleton<ExploracaoWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ExploracaoWorker>());
 builder.Services.AddScoped<ILaudoService, LaudoService>();
 builder.Services.AddScoped<IJobQueueService, JobQueueService>();
 

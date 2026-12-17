@@ -49,6 +49,12 @@ public static class Normalizador
             .Select(i => new AchadoEtapa("Recon", $"{i.Tipo}|{i.Chave}",
                 $"{i.Tipo}: {i.Detalhe ?? i.Chave}", i.Severidade)));
 
+    public static List<AchadoEtapa> DeExploracao(RunExploracao aRun) =>
+        Unicos(aRun.Passos
+            .Where(p => p.Sucesso && p.Impacto != "Info")
+            .Select(p => new AchadoEtapa("Exploracao", $"{p.Cadeia}|{p.Descricao}",
+                $"Explorado: {p.Descricao}", p.Impacto)));
+
     public static List<AchadoEtapa> DeArquivos(RunArquivos aRun) =>
         Unicos(aRun.Achados
             .Where(a => a.Severidade != "Info")

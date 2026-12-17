@@ -44,6 +44,7 @@ public class VarreduraWorker(
         "Validacao" => TimeSpan.FromMinutes(20),
         "SqliLab" => TimeSpan.FromMinutes(45),
         "Dast" => TimeSpan.FromSeconds(int.Parse(aConfig["Dast:TimeoutSegundos"] ?? "600")) + TimeSpan.FromMinutes(5),
+        "Exploracao" => TimeSpan.FromMinutes(20),
         "Carga" => TimeSpan.FromMinutes(15),
         _ => TimeSpan.FromMinutes(15),
     };
@@ -219,6 +220,8 @@ public class VarreduraWorker(
                 new Dtos.IniciarSqliLabDto(aAlvo.Id, "Select", ConfirmacaoExplicita: true, ConfirmouGravacao: false), uid),
             "Dast" => await aSp.GetRequiredService<IDastService>().IniciarDastAsync(
                 new Dtos.IniciarDastDto(aAlvo.Id, VetoresDast, "Rapido", ConfirmacaoExplicita: true), uid),
+            "Exploracao" => await aSp.GetRequiredService<IExploracaoService>().IniciarAsync(
+                new IniciarExploracaoForm { AlvoId = aAlvo.Id, ConfirmacaoExplicita = true }, uid, null),
             "Carga" => await aSp.GetRequiredService<ICargaService>().IniciarCargaAsync(
                 new Dtos.IniciarCargaDto(aAlvo.Id, "Fumaca", null, null, null, ConfirmouProducao: producao, ConfirmacaoExplicita: true), uid),
             _ => throw new InvalidOperationException($"Etapa desconhecida: {aTipo}"),
@@ -313,6 +316,12 @@ public class VarreduraWorker(
                 if (r == null || r.Status != "Concluido") return ([], "O DAST não concluiu (o ZAP está instalado e no ar?). Veja o módulo DAST.");
                 return (Normalizador.DeDast(r),
                     $"Alertas: {r.AlertasCritical ?? 0} critical, {r.AlertasHigh ?? 0} high, {r.AlertasMedium ?? 0} medium.");
+            }
+            case "Exploracao":
+            {
+                var r = await aSp.GetRequiredService<IExploracaoRepository>().BuscarAsync(aRunId);
+                if (r == null || r.Status != "Concluido") return ([], r?.ResumoNarrativa ?? "A exploração falhou.");
+                return (Normalizador.DeExploracao(r), r.ResumoNarrativa ?? $"{r.Sucesso} cadeia(s) fechada(s).");
             }
             case "Carga":
             {

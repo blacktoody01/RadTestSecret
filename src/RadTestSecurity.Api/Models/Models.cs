@@ -392,6 +392,7 @@ public class PoliticaVarredura
     public decimal MaxTaxaErroCarga { get; set; } = 2m;
     public int MaxP95Ms { get; set; } = 2000;
     public bool RodarRecon { get; set; } = true;
+    public bool RodarExploracao { get; set; } = true;
     public bool RodarArquivos { get; set; } = true;
     public bool RodarCheckagem { get; set; } = true;
     public bool RodarValidacao { get; set; } = true;

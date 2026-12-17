@@ -69,7 +69,7 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
             UPDATE PoliticaVarredura SET
                 ScoreMinimoCheckagem = @ScoreMinimoCheckagem, AltoBloqueia = @AltoBloqueia,
                 MaxDastHigh = @MaxDastHigh, MaxTaxaErroCarga = @MaxTaxaErroCarga, MaxP95Ms = @MaxP95Ms,
-                RodarRecon = @RodarRecon,
+                RodarRecon = @RodarRecon, RodarExploracao = @RodarExploracao,
                 RodarArquivos = @RodarArquivos, RodarCheckagem = @RodarCheckagem, RodarValidacao = @RodarValidacao,
                 RodarSqliLab = @RodarSqliLab, RodarDast = @RodarDast, RodarCarga = @RodarCarga,
                 EtapaFalhaBloqueia = @EtapaFalhaBloqueia, PararNoPrimeiroBloqueio = @PararNoPrimeiroBloqueio,
