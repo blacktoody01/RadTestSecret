@@ -132,7 +132,7 @@ public class VarreduraService(
             Detalhes = $"Versão: {versao ?? "—"} | Etapas: {string.Join(", ", tipos)} | Origem: {aOrigem} | Perfil: {aForm.Perfil} | Ambiente: {alvo.Ambiente}"
         });
 
-        aJobQueue.EnqueueVarredura(runId);
+        await aJobQueue.EnqueueVarredura(alvo.Id, runId);
         return runId;
     }
 

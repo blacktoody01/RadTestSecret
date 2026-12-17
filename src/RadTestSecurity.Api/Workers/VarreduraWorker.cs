@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Repositories;
@@ -15,25 +14,19 @@ namespace RadTestSecurity.Api.Workers;
 public class VarreduraWorker(
     IServiceScopeFactory aScopeFactory,
     IConfiguration aConfig,
-    ILogger<VarreduraWorker> aLogger) : BackgroundService
+    ILogger<VarreduraWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
     private static readonly TimeSpan IntervaloConsulta = TimeSpan.FromSeconds(3);
     private static readonly HashSet<string> StatusFinais = ["Concluido", "Erro", "Cancelado", "Abortado"];
     public static readonly List<string> VetoresDast = ["SQLi", "XSS", "CSRF", "JWT", "IDOR", "BizLogic", "PathTraversal", "Misconfig"];
 
-    private readonly ConcurrentQueue<int> _fila = new();
+    protected override TipoJob Tipo => TipoJob.Varredura;
+    protected override int Concorrencia => 1;
 
-    public void Enqueue(int aRunId) => _fila.Enqueue(aRunId);
-
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
-        {
-            if (_fila.TryDequeue(out var runId))
-                await ProcessarAsync(runId, aStoppingToken);
-            else
-                await Task.Delay(500, aStoppingToken);
-        }
+        await ProcessarAsync((int)aJob.RunId!, aCt);
+        return StatusJob.Concluido;
     }
 
     private TimeSpan Limite(string aTipo) => aTipo switch

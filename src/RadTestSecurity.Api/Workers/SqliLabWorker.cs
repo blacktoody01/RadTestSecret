@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
@@ -18,21 +17,15 @@ namespace RadTestSecurity.Api.Workers;
 /// </summary>
 public class SqliLabWorker(
     IServiceScopeFactory aScopeFactory,
-    ILogger<SqliLabWorker> aLogger) : BackgroundService
+    ILogger<SqliLabWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
-    private readonly ConcurrentQueue<int> _fila = new();
+    protected override TipoJob Tipo => TipoJob.SqliLab;
+    protected override int Concorrencia => 2;
 
-    public void Enqueue(int aRunId) => _fila.Enqueue(aRunId);
-
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
-        {
-            if (_fila.TryDequeue(out var runId))
-                await ProcessarAsync(runId, aStoppingToken);
-            else
-                await Task.Delay(400, aStoppingToken);
-        }
+        await ProcessarAsync((int)aJob.RunId!, aCt);
+        return StatusJob.Concluido;
     }
 
     // ============================================================

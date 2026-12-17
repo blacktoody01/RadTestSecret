@@ -17,25 +17,15 @@ namespace RadTestSecurity.Api.Workers;
 
 public class CheckJobWorker(
     IServiceScopeFactory aScopeFactory,
-    ILogger<CheckJobWorker> aLogger) : BackgroundService
+    ILogger<CheckJobWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
-    private readonly ConcurrentQueue<int> _fila = new();
+    protected override TipoJob Tipo => TipoJob.Check;
+    protected override int Concorrencia => 4;
 
-    public void Enqueue(int aRunId) => _fila.Enqueue(aRunId);
-
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
-        {
-            if (_fila.TryDequeue(out var runId))
-            {
-                await ProcessarAsync(runId, aStoppingToken);
-            }
-            else
-            {
-                await Task.Delay(500, aStoppingToken);
-            }
-        }
+        await ProcessarAsync((int)aJob.RunId!, aCt);
+        return StatusJob.Concluido;
     }
 
     private async Task ProcessarAsync(int aRunId, CancellationToken aCt)
@@ -457,25 +447,24 @@ public class ZapAlerta
 
 public record DastJob(int RunId, List<string> Vetores, string Modo);
 
+/// <summary>O que a fila persistida guarda em Job.Payload para um job de Dast.</summary>
+public record DastPayload(List<string> Vetores, string Modo);
+
 public class DastJobWorker(
     IServiceScopeFactory aScopeFactory,
     ZapOrchestratorService aZap,
-    ILogger<DastJobWorker> aLogger) : BackgroundService
+    ILogger<DastJobWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
-    private readonly ConcurrentQueue<DastJob> _fila = new();
+    protected override TipoJob Tipo => TipoJob.Dast;
+    protected override int Concorrencia => 1; // o ZAP é um recurso único
 
-    public void Enqueue(int aRunId, List<string> aVetores, string aModo) =>
-        _fila.Enqueue(new DastJob(aRunId, aVetores, aModo));
-
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
-        {
-            if (_fila.TryDequeue(out var job))
-                await ProcessarAsync(job, aStoppingToken);
-            else
-                await Task.Delay(1000, aStoppingToken);
-        }
+        var payload = string.IsNullOrWhiteSpace(aJob.Payload)
+            ? new DastPayload([], "Rapido")
+            : JsonSerializer.Deserialize<DastPayload>(aJob.Payload!) ?? new DastPayload([], "Rapido");
+        await ProcessarAsync(new DastJob((int)aJob.RunId!, payload.Vetores, payload.Modo), aCt);
+        return StatusJob.Concluido;
     }
 
     /// <summary>Contrato OpenAPI do alvo (com a sessão, se houver: Swagger protegido também serve). null = não achou.</summary>
@@ -657,21 +646,23 @@ public class DastJobWorker(
 
 public class CargaJobWorker(
     IServiceScopeFactory aScopeFactory,
-    ILogger<CargaJobWorker> aLogger) : BackgroundService
+    ILogger<CargaJobWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
-    private readonly ConcurrentQueue<int> _fila = new();
+    protected override TipoJob Tipo => TipoJob.Carga;
+    protected override int Concorrencia => 1;
 
-    public void Enqueue(int aRunId) => _fila.Enqueue(aRunId);
-
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
+        // Fase 1.6: só uma carga por alvo. Se já tem outra rodando, reagenda sem contar tentativa.
+        var fila = aSp.GetRequiredService<IJobQueue>();
+        if (aJob.AlvoId is { } alvoId && await fila.TemCargaAtivaAsync(alvoId, aJob.Id, aCt))
         {
-            if (_fila.TryDequeue(out var runId))
-                await ProcessarAsync(runId, aStoppingToken);
-            else
-                await Task.Delay(1000, aStoppingToken);
+            await fila.ReagendarAsync(aJob.Id, DateTime.UtcNow.AddMinutes(2), aCt);
+            throw new JobReagendadoException();
         }
+
+        await ProcessarAsync((int)aJob.RunId!, aCt);
+        return StatusJob.Concluido;
     }
 
     private async Task ProcessarAsync(int aRunId, CancellationToken aCt)

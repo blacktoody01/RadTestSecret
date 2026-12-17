@@ -160,38 +160,31 @@ builder.Services.AddScoped<IVarreduraService, VarreduraService>();
 builder.Services.AddScoped<IAchadoService, AchadoService>();
 builder.Services.AddScoped<IReconRepository, ReconRepository>();
 builder.Services.AddScoped<IReconService, ReconService>();
-builder.Services.AddSingleton<ReconWorker>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<ReconWorker>());
 builder.Services.AddScoped<IExploracaoRepository, ExploracaoRepository>();
 builder.Services.AddScoped<IExploracaoService, ExploracaoService>();
-builder.Services.AddSingleton<ExploracaoWorker>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<ExploracaoWorker>());
 builder.Services.AddScoped<ILaudoService, LaudoService>();
 builder.Services.AddScoped<IJobQueueService, JobQueueService>();
 
 // Conectores
 builder.Services.AddSingleton<ConectorFactory>();
 
-// Workers (Singleton — gerenciam filas)
-builder.Services.AddSingleton<CheckJobWorker>();
-builder.Services.AddSingleton<DastJobWorker>();
-builder.Services.AddSingleton<CargaJobWorker>();
-builder.Services.AddSingleton<ValidacaoJobWorker>();
-builder.Services.AddSingleton<SqliLabWorker>();
-builder.Services.AddSingleton<ArquivosWorker>();
-builder.Services.AddSingleton<VarreduraWorker>();
+// Fase 1: fila persistida em dbo.Job (substitui as filas em memória de cada worker).
+builder.Services.AddScoped<IJobQueue, JobRepository>();
 builder.Services.AddSingleton<ZapOrchestratorService>();
 
-// Registrar workers como IHostedService
-builder.Services.AddHostedService(sp => sp.GetRequiredService<CheckJobWorker>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<DastJobWorker>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<CargaJobWorker>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<ValidacaoJobWorker>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<SqliLabWorker>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<ArquivosWorker>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<VarreduraWorker>());
+// Workers: cada um reserva só o próprio Tipo em dbo.Job (ver JobWorkerBase).
+builder.Services.AddHostedService<CheckJobWorker>();
+builder.Services.AddHostedService<DastJobWorker>();
+builder.Services.AddHostedService<CargaJobWorker>();
+builder.Services.AddHostedService<ValidacaoJobWorker>();
+builder.Services.AddHostedService<SqliLabWorker>();
+builder.Services.AddHostedService<ArquivosWorker>();
+builder.Services.AddHostedService<VarreduraWorker>();
+builder.Services.AddHostedService<ReconWorker>();
+builder.Services.AddHostedService<ExploracaoWorker>();
 
-// Recoloca na fila o que ficou parado quando a API reiniciou (filas ficam só na memória)
+// Marca como Erro execuções órfãs da subida e, a cada 60s, devolve à fila jobs com lease vencido
+// (a instância que os reservou caiu no meio do processamento).
 builder.Services.AddHostedService<RecuperacaoFilasService>();
 
 // ============================================================

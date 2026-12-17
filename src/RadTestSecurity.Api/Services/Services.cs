@@ -387,7 +387,7 @@ public class CheckService(
             Detalhes = $"Playbook: {aDto.PlaybookId}"
         });
 
-        aJobQueue.EnqueueCheckagem(runId);
+        await aJobQueue.EnqueueCheckagem(alvo.Id, runId);
         return runId;
     }
 
@@ -488,7 +488,7 @@ public class DastService(
             Detalhes = $"Vetores: {string.Join(",", vetoresValidos)} | Modo: {aDto.Modo}"
         });
 
-        aJobQueue.EnqueueDast(runId, vetoresValidos, aDto.Modo);
+        await aJobQueue.EnqueueDast(alvo.Id, runId, vetoresValidos, aDto.Modo);
         return runId;
     }
 
@@ -604,7 +604,7 @@ public class CargaService(
             Detalhes = $"Perfil: {aDto.Perfil} | VUs: {vus} | Duração: {duracao}s"
         });
 
-        aJobQueue.EnqueueCarga(runId);
+        await aJobQueue.EnqueueCarga(alvo.Id, runId);
         return runId;
     }
 
@@ -698,7 +698,7 @@ public class ValidacaoService(
             Detalhes = $"Rotas autorizadas: {(rotasPermitidas.Any() ? rotasPermitidas.Count : "catálogo do conector")} | Ambiente: {alvo.Ambiente}"
         });
 
-        aJobQueue.EnqueueValidacao(runId);
+        await aJobQueue.EnqueueValidacao(alvo.Id, runId);
         return runId;
     }
 
@@ -817,7 +817,7 @@ public class SqliLabService(
             Detalhes = $"Modo: {modo} | Rotas: {rotasPermitidas.Count} | Ambiente: {alvo.Ambiente}"
         });
 
-        aJobQueue.EnqueueSqliLab(runId);
+        await aJobQueue.EnqueueSqliLab(alvo.Id, runId);
         return runId;
     }
 
@@ -848,30 +848,35 @@ public class SqliLabService(
 
 public interface IJobQueueService
 {
-    void EnqueueCheckagem(int aRunId);
-    void EnqueueDast(int aRunId, List<string> aVetores, string aModo);
-    void EnqueueCarga(int aRunId);
-    void EnqueueValidacao(int aRunId);
-    void EnqueueSqliLab(int aRunId);
-    void EnqueueArquivos(int aRunId);
-    void EnqueueVarredura(int aRunId);
+    Task EnqueueCheckagem(int aAlvoId, int aRunId);
+    Task EnqueueDast(int aAlvoId, int aRunId, List<string> aVetores, string aModo);
+    Task EnqueueCarga(int aAlvoId, int aRunId);
+    Task EnqueueValidacao(int aAlvoId, int aRunId);
+    Task EnqueueSqliLab(int aAlvoId, int aRunId);
+    Task EnqueueArquivos(int aAlvoId, int aRunId);
+    Task EnqueueVarredura(int aAlvoId, int aRunId);
 }
 
-public class JobQueueService(
-    Workers.CheckJobWorker aCheckWorker,
-    Workers.DastJobWorker aDastWorker,
-    Workers.CargaJobWorker aCargaWorker,
-    Workers.ValidacaoJobWorker aValidacaoWorker,
-    Workers.SqliLabWorker aSqliLabWorker,
-    Workers.ArquivosWorker aArquivosWorker,
-    Workers.VarreduraWorker aVarreduraWorker) : IJobQueueService
+/// <summary>
+/// Fachada entre os services de domínio e a fila persistida (fase 1): cada chamada cria uma
+/// linha em dbo.Job, que os JobWorkerBase (um por Tipo) reservam com lease em vez de uma
+/// fila em memória.
+/// </summary>
+public class JobQueueService(IJobQueue aFila) : IJobQueueService
 {
-    public void EnqueueCheckagem(int aRunId) => aCheckWorker.Enqueue(aRunId);
-    public void EnqueueDast(int aRunId, List<string> aVetores, string aModo) =>
-        aDastWorker.Enqueue(aRunId, aVetores, aModo);
-    public void EnqueueCarga(int aRunId) => aCargaWorker.Enqueue(aRunId);
-    public void EnqueueValidacao(int aRunId) => aValidacaoWorker.Enqueue(aRunId);
-    public void EnqueueSqliLab(int aRunId) => aSqliLabWorker.Enqueue(aRunId);
-    public void EnqueueArquivos(int aRunId) => aArquivosWorker.Enqueue(aRunId);
-    public void EnqueueVarredura(int aRunId) => aVarreduraWorker.Enqueue(aRunId);
+    public Task EnqueueCheckagem(int aAlvoId, int aRunId) =>
+        aFila.EnfileirarAsync(TipoJob.Check, aAlvoId, aRunId, null, 5, CancellationToken.None);
+    public Task EnqueueDast(int aAlvoId, int aRunId, List<string> aVetores, string aModo) =>
+        aFila.EnfileirarAsync(TipoJob.Dast, aAlvoId, aRunId,
+            new Workers.DastPayload(aVetores, aModo), 5, CancellationToken.None);
+    public Task EnqueueCarga(int aAlvoId, int aRunId) =>
+        aFila.EnfileirarAsync(TipoJob.Carga, aAlvoId, aRunId, null, 5, CancellationToken.None);
+    public Task EnqueueValidacao(int aAlvoId, int aRunId) =>
+        aFila.EnfileirarAsync(TipoJob.Validacao, aAlvoId, aRunId, null, 5, CancellationToken.None);
+    public Task EnqueueSqliLab(int aAlvoId, int aRunId) =>
+        aFila.EnfileirarAsync(TipoJob.SqliLab, aAlvoId, aRunId, null, 5, CancellationToken.None);
+    public Task EnqueueArquivos(int aAlvoId, int aRunId) =>
+        aFila.EnfileirarAsync(TipoJob.Arquivos, aAlvoId, aRunId, null, 5, CancellationToken.None);
+    public Task EnqueueVarredura(int aAlvoId, int aRunId) =>
+        aFila.EnfileirarAsync(TipoJob.Varredura, aAlvoId, aRunId, null, 5, CancellationToken.None);
 }

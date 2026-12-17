@@ -1,7 +1,6 @@
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Recon;
 using RadTestSecurity.Api.Repositories;
-using RadTestSecurity.Api.Workers;
 
 namespace RadTestSecurity.Api.Services;
 
@@ -25,7 +24,7 @@ public class ReconService(
     IReconRepository aRepo,
     IAlvoRepository aAlvoRepo,
     IAuditRepository aAuditRepo,
-    ReconWorker aWorker) : IReconService
+    IJobQueue aFila) : IReconService
 {
     public async Task<int> IniciarAsync(IniciarReconForm aForm, int aUsuarioId, string? aPapel)
     {
@@ -52,7 +51,7 @@ public class ReconService(
             RunId = runId, RunTipo = "Recon", Detalhes = $"Profundidade: {aForm.Profundidade}",
         });
 
-        aWorker.Enqueue(runId);
+        await aFila.EnfileirarAsync(TipoJob.Recon, alvo.Id, runId, null, 5, CancellationToken.None);
         return runId;
     }
 

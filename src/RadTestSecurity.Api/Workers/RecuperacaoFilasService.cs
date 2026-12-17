@@ -1,29 +1,57 @@
-using System.Text.Json;
 using Dapper;
 using Microsoft.Data.SqlClient;
-using RadTestSecurity.Api.Services;
+using RadTestSecurity.Api.Repositories;
 
 namespace RadTestSecurity.Api.Workers;
 
 /// <summary>
-/// As filas dos workers ficam só na memória. Ao subir a API:
-/// - runs que estavam "Rodando" foram interrompidas no meio → viram "Erro" com o motivo;
-/// - runs que estavam "Aguardando" nunca começaram → voltam para a fila.
+/// Fase 1: com a fila persistida em dbo.Job, um job "Rodando" cuja instância caiu não precisa
+/// mais ser recolocado manualmente — o lease vence e esta classe (agora um reaper) devolve para
+/// "Aguardando" a cada 60s, e o JobWorkerBase correspondente pega de novo sozinho.
+///
+/// O que ainda precisa de limpeza manual são Run* "Rodando" de antes desta migração (ou de
+/// qualquer caminho que não passe pela fila): nenhum Job os rastreia, então ficariam "Rodando"
+/// para sempre na tela. Esses continuam marcados como Erro uma vez, na subida.
 /// </summary>
 public class RecuperacaoFilasService(
     IConfiguration aConfiguration,
     IServiceScopeFactory aScopeFactory,
-    ILogger<RecuperacaoFilasService> aLogger) : IHostedService
+    ILogger<RecuperacaoFilasService> aLogger) : BackgroundService
 {
     private const string MotivoInterrompido = "Interrompido: a API foi reiniciada enquanto esta execução rodava. Inicie de novo.";
+    private static readonly TimeSpan IntervaloReaper = TimeSpan.FromSeconds(60);
 
-    public async Task StartAsync(CancellationToken aCt)
+    protected override async Task ExecuteAsync(CancellationToken aCt)
     {
-        // Desligue (Filas:RecuperarNaSubida=false) numa segunda instância apontando para o mesmo banco,
-        // senão ela marca como Erro o que a primeira está rodando e processa a mesma fila em dobro.
+        await MarcarOrfasComoErroAsync(aCt);
+
+        while (!aCt.IsCancellationRequested)
+        {
+            try
+            {
+                using var scope = aScopeFactory.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<IJobQueue>().ReenfileirarVencidosAsync(aCt);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                aLogger.LogError(ex, "Reaper da fila falhou ao reenfileirar vencidos.");
+            }
+
+            try { await Task.Delay(IntervaloReaper, aCt); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    /// <summary>
+    /// Só mexe em Run "Rodando" que NÃO tem Job 'Aguardando'/'Rodando' correspondente — ou seja,
+    /// órfão de verdade. Um Run cujo Job ainda está ativo é recuperado pelo lease, não por aqui.
+    /// </summary>
+    private async Task MarcarOrfasComoErroAsync(CancellationToken aCt)
+    {
         if (!aConfiguration.GetValue("Filas:RecuperarNaSubida", true))
         {
-            aLogger.LogInformation("Recuperação de filas desligada (Filas:RecuperarNaSubida=false).");
+            aLogger.LogInformation("Recuperação de órfãs desligada (Filas:RecuperarNaSubida=false).");
             return;
         }
 
@@ -32,74 +60,53 @@ public class RecuperacaoFilasService(
             await using var conn = new SqlConnection(aConfiguration.GetConnectionString("DefaultConnection"));
             await conn.OpenAsync(aCt);
 
-            // 1) Interrompidas → Erro
+            const string semJobAtivo = """
+                AND NOT EXISTS (
+                    SELECT 1 FROM dbo.Job j
+                     WHERE j.RunId = r.Id AND j.Tipo = @Tipo AND j.Status IN ('Aguardando','Rodando')
+                )
+                """;
+
             var interrompidas = 0;
-            interrompidas += await conn.ExecuteAsync(
-                "UPDATE RunCheckagem SET Status='Erro', ConcluidoEm=GETUTCDATE(), Observacoes=@M WHERE Status='Rodando'",
-                new { M = MotivoInterrompido });
-            interrompidas += await conn.ExecuteAsync(
-                "UPDATE RunDast SET Status='Erro', ConcluidoEm=GETUTCDATE() WHERE Status='Rodando'");
-            interrompidas += await conn.ExecuteAsync(
-                "UPDATE RunCarga SET Status='Erro', ConcluidoEm=GETUTCDATE(), MotivoAbort=@M WHERE Status='Rodando'",
-                new { M = MotivoInterrompido });
-            foreach (var tabela in new[] { "RunValidacao", "RunSqliLab", "RunArquivos", "RunVarredura" })
+            interrompidas += await conn.ExecuteAsync($"""
+                UPDATE r SET Status='Erro', ConcluidoEm=GETUTCDATE(), Observacoes=@M
+                FROM RunCheckagem r WHERE Status='Rodando' {semJobAtivo}
+                """, new { M = MotivoInterrompido, Tipo = "Check" });
+
+            interrompidas += await conn.ExecuteAsync($"""
+                UPDATE r SET Status='Erro', ConcluidoEm=GETUTCDATE()
+                FROM RunDast r WHERE Status='Rodando' {semJobAtivo}
+                """, new { M = MotivoInterrompido, Tipo = "Dast" });
+
+            interrompidas += await conn.ExecuteAsync($"""
+                UPDATE r SET Status='Erro', ConcluidoEm=GETUTCDATE(), MotivoAbort=@M
+                FROM RunCarga r WHERE Status='Rodando' {semJobAtivo}
+                """, new { M = MotivoInterrompido, Tipo = "Carga" });
+
+            foreach (var (tabela, tipo) in new[]
+                     {
+                         ("RunValidacao", "Validacao"), ("RunSqliLab", "SqliLab"),
+                         ("RunArquivos", "Arquivos"), ("RunVarredura", "Varredura"),
+                     })
             {
                 if (!await TabelaExisteAsync(conn, tabela)) continue;
-                interrompidas += await conn.ExecuteAsync(
-                    $"UPDATE {tabela} SET Status='Erro', ConcluidoEm=GETUTCDATE(), ResumoNarrativa=@M WHERE Status='Rodando'",
-                    new { M = MotivoInterrompido });
+                interrompidas += await conn.ExecuteAsync($"""
+                    UPDATE r SET Status='Erro', ConcluidoEm=GETUTCDATE(), ResumoNarrativa=@M
+                    FROM {tabela} r WHERE Status='Rodando' {semJobAtivo}
+                    """, new { M = MotivoInterrompido, Tipo = tipo });
             }
 
-            // 2) Aguardando → volta para a fila
-            using var scope = aScopeFactory.CreateScope();
-            var fila = scope.ServiceProvider.GetRequiredService<IJobQueueService>();
-            var reenfileiradas = 0;
-
-            foreach (var id in await conn.QueryAsync<int>("SELECT Id FROM RunCheckagem WHERE Status='Aguardando' ORDER BY Id"))
-            { fila.EnqueueCheckagem(id); reenfileiradas++; }
-
-            foreach (var (id, vetoresJson) in await conn.QueryAsync<(int, string?)>(
-                         "SELECT Id, VetoresSolicitados FROM RunDast WHERE Status='Aguardando' ORDER BY Id"))
-            {
-                var vetores = string.IsNullOrWhiteSpace(vetoresJson)
-                    ? []
-                    : JsonSerializer.Deserialize<List<string>>(vetoresJson) ?? [];
-                fila.EnqueueDast(id, vetores, "Recuperado");
-                reenfileiradas++;
-            }
-
-            foreach (var id in await conn.QueryAsync<int>("SELECT Id FROM RunCarga WHERE Status='Aguardando' ORDER BY Id"))
-            { fila.EnqueueCarga(id); reenfileiradas++; }
-
-            if (await TabelaExisteAsync(conn, "RunValidacao"))
-                foreach (var id in await conn.QueryAsync<int>("SELECT Id FROM RunValidacao WHERE Status='Aguardando' ORDER BY Id"))
-                { fila.EnqueueValidacao(id); reenfileiradas++; }
-
-            if (await TabelaExisteAsync(conn, "RunSqliLab"))
-                foreach (var id in await conn.QueryAsync<int>("SELECT Id FROM RunSqliLab WHERE Status='Aguardando' ORDER BY Id"))
-                { fila.EnqueueSqliLab(id); reenfileiradas++; }
-
-            if (await TabelaExisteAsync(conn, "RunArquivos"))
-                foreach (var id in await conn.QueryAsync<int>("SELECT Id FROM RunArquivos WHERE Status='Aguardando' ORDER BY Id"))
-                { fila.EnqueueArquivos(id); reenfileiradas++; }
-
-            if (await TabelaExisteAsync(conn, "RunVarredura"))
-                foreach (var id in await conn.QueryAsync<int>("SELECT Id FROM RunVarredura WHERE Status='Aguardando' ORDER BY Id"))
-                { fila.EnqueueVarredura(id); reenfileiradas++; }
-
-            if (interrompidas > 0 || reenfileiradas > 0)
+            if (interrompidas > 0)
                 aLogger.LogWarning(
-                    "Recuperação de filas: {Interrompidas} execução(ões) interrompidas marcadas como Erro, {Reenfileiradas} recolocadas na fila.",
-                    interrompidas, reenfileiradas);
+                    "Recuperação na subida: {Interrompidas} execução(ões) órfã(s) (sem job na fila) marcadas como Erro.",
+                    interrompidas);
         }
         catch (Exception ex)
         {
             // Não derruba a API: só avisa. O banco pode estar fora do ar na subida.
-            aLogger.LogError(ex, "Não foi possível recuperar as filas na subida da API.");
+            aLogger.LogError(ex, "Não foi possível varrer execuções órfãs na subida da API.");
         }
     }
-
-    public Task StopAsync(CancellationToken aCt) => Task.CompletedTask;
 
     private static Task<bool> TabelaExisteAsync(SqlConnection aConn, string aTabela) =>
         aConn.ExecuteScalarAsync<bool>("SELECT CASE WHEN OBJECT_ID(@T, 'U') IS NULL THEN 0 ELSE 1 END", new { T = aTabela });

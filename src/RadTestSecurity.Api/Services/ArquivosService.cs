@@ -89,7 +89,7 @@ public class ArquivosService(
             Detalhes = $"Site: {aForm.VarrerSite} | Código: {(aForm.VarrerCodigo ? $"{origem} {caminho}" : "não")}"
         });
 
-        aJobQueue.EnqueueArquivos(runId);
+        await aJobQueue.EnqueueArquivos(alvo.Id, runId);
         return runId;
     }
 

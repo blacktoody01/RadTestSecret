@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.IO.Compression;
 using RadTestSecurity.Api.Arquivos;
 using RadTestSecurity.Api.Models;
@@ -16,7 +15,7 @@ namespace RadTestSecurity.Api.Workers;
 public class ArquivosWorker(
     IServiceScopeFactory aScopeFactory,
     IConfiguration aConfig,
-    ILogger<ArquivosWorker> aLogger) : BackgroundService
+    ILogger<ArquivosWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
     private static readonly HttpClient _httpOsv = CriarHttpOsv();
 
@@ -30,19 +29,13 @@ public class ArquivosWorker(
     private const int MaxAchados = 500;
     private const long MaxBytesLidosCodigo = 500L * 1024 * 1024;
 
-    private readonly ConcurrentQueue<int> _fila = new();
+    protected override TipoJob Tipo => TipoJob.Arquivos;
+    protected override int Concorrencia => 2;
 
-    public void Enqueue(int aRunId) => _fila.Enqueue(aRunId);
-
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
-        {
-            if (_fila.TryDequeue(out var runId))
-                await ProcessarAsync(runId, aStoppingToken);
-            else
-                await Task.Delay(400, aStoppingToken);
-        }
+        await ProcessarAsync((int)aJob.RunId!, aCt);
+        return StatusJob.Concluido;
     }
 
     private async Task ProcessarAsync(int aRunId, CancellationToken aCt)

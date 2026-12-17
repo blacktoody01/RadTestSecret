@@ -3,7 +3,6 @@ using RadTestSecurity.Api.Exploracao;
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Recon;
 using RadTestSecurity.Api.Repositories;
-using RadTestSecurity.Api.Workers;
 
 namespace RadTestSecurity.Api.Services;
 
@@ -28,7 +27,7 @@ public class ExploracaoService(
     IAlvoRepository aAlvoRepo,
     IAchadoRepository aAchadoRepo,
     IAuditRepository aAuditRepo,
-    ExploracaoWorker aWorker) : IExploracaoService
+    IJobQueue aFila) : IExploracaoService
 {
     public async Task<int> IniciarAsync(IniciarExploracaoForm aForm, int aUsuarioId, string? aPapel)
     {
@@ -54,7 +53,7 @@ public class ExploracaoService(
             RunId = runId, RunTipo = "Exploracao", Detalhes = string.Join(", ", aForm.Cadeias),
         });
 
-        aWorker.Enqueue(runId);
+        await aFila.EnfileirarAsync(TipoJob.Exploracao, alvo.Id, runId, null, 5, CancellationToken.None);
         return runId;
     }
 

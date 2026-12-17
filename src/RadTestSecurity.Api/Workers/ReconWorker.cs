@@ -1,28 +1,23 @@
-using System.Collections.Concurrent;
+using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Repositories;
 using RadTestSecurity.Api.Services;
 
 namespace RadTestSecurity.Api.Workers;
 
-/// <summary>Fila própria do recon. Uma execução por vez, com timeout e cancelamento.</summary>
+/// <summary>Fila própria do recon, agora persistida em dbo.Job. Uma execução por vez, com timeout e cancelamento.</summary>
 public class ReconWorker(
     IServiceScopeFactory aScopeFactory,
-    ILogger<ReconWorker> aLogger) : BackgroundService
+    ILogger<ReconWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
     private static readonly TimeSpan Limite = TimeSpan.FromMinutes(25);
-    private readonly ConcurrentQueue<int> _fila = new();
 
-    public void Enqueue(int aRunId) => _fila.Enqueue(aRunId);
+    protected override TipoJob Tipo => TipoJob.Recon;
+    protected override int Concorrencia => 4;
 
-    protected override async Task ExecuteAsync(CancellationToken aStoppingToken)
+    protected override async Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aSp, CancellationToken aCt)
     {
-        while (!aStoppingToken.IsCancellationRequested)
-        {
-            if (_fila.TryDequeue(out var runId))
-                await ProcessarAsync(runId, aStoppingToken);
-            else
-                await Task.Delay(500, aStoppingToken);
-        }
+        await ProcessarAsync((int)aJob.RunId!, aCt);
+        return StatusJob.Concluido;
     }
 
     private async Task ProcessarAsync(int aRunId, CancellationToken aCt)
