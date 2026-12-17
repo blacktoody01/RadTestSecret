@@ -192,8 +192,15 @@ public class AlvoRepository(IConfiguration aConfiguration) : IAlvoRepository
             (alvo, conector) => { alvo.ConectorNav = conector; return alvo; },
             splitOn: "Id")).ToList();
 
-        foreach (var alvo in alvos)
-            alvo.Rotas = await ListarRotasPorAlvoAsync(alvo.Id);
+        // Fase 6: uma query só pra todas as rotas (antes era 1 SELECT por alvo — N+1 clássico).
+        if (alvos.Count > 0)
+        {
+            var rotas = (await conn.QueryAsync<AlvoRota>(
+                "SELECT * FROM AlvoRota WHERE AlvoId IN @Ids ORDER BY AlvoId, Caminho",
+                new { Ids = alvos.Select(a => a.Id) })).ToLookup(r => r.AlvoId);
+            foreach (var alvo in alvos)
+                alvo.Rotas = rotas[alvo.Id].ToList();
+        }
 
         return alvos;
     }
@@ -219,29 +226,25 @@ public class AlvoRepository(IConfiguration aConfiguration) : IAlvoRepository
             "SELECT * FROM Alvo WHERE CodigoInterno = @Codigo AND Ativo = 1", new { Codigo = aCodigo });
     }
 
-    // Próximo número entre os códigos só com dígitos (inclui alvos desativados: o código é UNIQUE).
-    // Códigos antigos com letras (ex.: RAD-RTS-DEV) não entram na conta. Formato 001..999, depois 1000...
-    private const string SqlProximoCodigo = """
-        SELECT FORMAT(ISNULL(MAX(CAST(CodigoInterno AS BIGINT)), 0) + 1, '000')
-        FROM Alvo {0}
-        WHERE LEN(CodigoInterno) BETWEEN 1 AND 18 AND CodigoInterno NOT LIKE '%[^0-9]%'
-        """;
-
+    // Fase 6: dbo.SeqCodigoAlvo (migration 023) substitui o MAX(CAST(...)) + scan da Alvo inteira
+    // a cada cadastro. NEXT VALUE FOR já é atômico sob concorrência — não precisa mais de
+    // transação SERIALIZABLE/UPDLOCK/HOLDLOCK só pra gerar o código.
     public async Task<string> ProximoCodigoAsync()
     {
         using var conn = Conn();
-        return await conn.ExecuteScalarAsync<string>(string.Format(SqlProximoCodigo, "")) ?? "001";
+        // Não consome a sequence (é só pré-visualização na tela de cadastro): lê o próximo valor
+        // direto do catálogo em vez de avançar o contador de verdade.
+        var proximo = await conn.ExecuteScalarAsync<long>(
+            "SELECT current_value + increment FROM sys.sequences WHERE name = 'SeqCodigoAlvo'");
+        return proximo.ToString("000");
     }
 
     public async Task<int> CriarAsync(Alvo aAlvo)
     {
         using var conn = Conn();
-        await conn.OpenAsync();
-        using var tx = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
 
-        // UPDLOCK + HOLDLOCK: dois cadastros ao mesmo tempo não pegam o mesmo número
-        aAlvo.CodigoInterno = await conn.ExecuteScalarAsync<string>(
-            string.Format(SqlProximoCodigo, "WITH (UPDLOCK, HOLDLOCK)"), transaction: tx) ?? "001";
+        aAlvo.CodigoInterno = (await conn.ExecuteScalarAsync<long>(
+            "SELECT NEXT VALUE FOR dbo.SeqCodigoAlvo")).ToString("000");
 
         var id = await conn.ExecuteScalarAsync<int>("""
             INSERT INTO Alvo (Nome, CodigoInterno, UrlBase, Ambiente, Tipo, ConectorId,
@@ -257,8 +260,7 @@ public class AlvoRepository(IConfiguration aConfiguration) : IAlvoRepository
                 @CredencialLab2Usuario, @CredencialLab2SenhaHash, @CredencialLab2Isolada,
                 @ModoTesteHeaderNome, @ModoTesteToken,
                 1, GETUTCDATE(), @CriadoPorId)
-            """, aAlvo, tx);
-        tx.Commit();
+            """, aAlvo);
         return id;
     }
 
