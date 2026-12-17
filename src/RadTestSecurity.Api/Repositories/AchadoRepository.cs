@@ -14,6 +14,10 @@ public interface IAchadoRepository
     Task<bool> MudarStatusAsync(int aId, string aStatus, int aUsuarioId, string aMotivo);
     Task<HashSet<string>> ChavesFalsosPositivosAsync(int aAlvoId);
     Task<List<string>> EtapasComAchadoAbertoAsync(int aAlvoId);
+
+    /// <summary>Fase 7: histórico de evidência à prova de adulteração (cada item amarrado por hash no anterior).</summary>
+    Task RegistrarEvidenciaAsync(int aAchadoId, string aConteudoMascarado, int? aRunId);
+    Task<List<(string ConteudoMascarado, string Hash, string? HashAnterior, DateTime CriadoEm)>> HistoricoEvidenciaAsync(int aAchadoId);
 }
 
 public class AchadoRepository(IConfiguration aConfiguration) : IAchadoRepository
@@ -137,5 +141,36 @@ public class AchadoRepository(IConfiguration aConfiguration) : IAchadoRepository
         return (await conn.QueryAsync<string>(
             "SELECT DISTINCT Etapa FROM Achado WHERE AlvoId = @AlvoId AND Status IN ('Aberto','Reincidente')",
             new { AlvoId = aAlvoId })).ToList();
+    }
+
+    /// <summary>
+    /// Mascara o conteúdo (nunca grava segredo em claro) e encadeia pelo hash do item anterior
+    /// dessa mesma AchadoId — qualquer edição de um item do meio quebra o hash de tudo que vem
+    /// depois, então dá pra provar que a cadeia não foi adulterada.
+    /// </summary>
+    public async Task RegistrarEvidenciaAsync(int aAchadoId, string aConteudoMascarado, int? aRunId)
+    {
+        var conteudo = RadTestSecurity.Api.Services.SecretMasker.Mascarar(aConteudoMascarado);
+        using var conn = Conn();
+        var hashAnterior = await conn.ExecuteScalarAsync<string?>(
+            "SELECT TOP 1 Hash FROM Evidencia WHERE AchadoId = @AchadoId ORDER BY Id DESC",
+            new { AchadoId = aAchadoId });
+
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes((hashAnterior ?? "") + conteudo))).ToLowerInvariant();
+
+        await conn.ExecuteAsync("""
+            INSERT INTO Evidencia (AchadoId, ConteudoMascarado, HashAnterior, Hash, RunId)
+            VALUES (@AchadoId, @Conteudo, @HashAnterior, @Hash, @RunId)
+            """, new { AchadoId = aAchadoId, Conteudo = conteudo, HashAnterior = hashAnterior, Hash = hash, RunId = aRunId });
+    }
+
+    public async Task<List<(string ConteudoMascarado, string Hash, string? HashAnterior, DateTime CriadoEm)>> HistoricoEvidenciaAsync(int aAchadoId)
+    {
+        using var conn = Conn();
+        var linhas = await conn.QueryAsync<(string ConteudoMascarado, string Hash, string? HashAnterior, DateTime CriadoEm)>(
+            "SELECT ConteudoMascarado, Hash, HashAnterior, CriadoEm FROM Evidencia WHERE AchadoId = @AchadoId ORDER BY Id",
+            new { AchadoId = aAchadoId });
+        return linhas.ToList();
     }
 }
