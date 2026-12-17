@@ -29,6 +29,16 @@ public class AchadoController(IAchadoService aService, IVarreduraService aVarred
     [HttpGet("{alvoId:int}/resumo")]
     public async Task<IActionResult> Resumo(int alvoId) => Ok(await aService.ResumoAsync(alvoId));
 
+    /// <summary>Fase 10: exporta em SARIF 2.1.0 — CI (GitHub Code Scanning etc.) importa direto.</summary>
+    [HttpGet("{alvoId:int}/sarif")]
+    public async Task<IActionResult> Sarif(int alvoId, [FromQuery] string? status, [FromQuery] string? severidade)
+    {
+        var achados = await aService.ListarAsync(alvoId, status, severidade);
+        var versao = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "dev";
+        var sarif = SarifExport.Gerar(achados, versao);
+        return File(System.Text.Encoding.UTF8.GetBytes(sarif), "application/sarif+json", $"radtest-alvo-{alvoId}.sarif");
+    }
+
     public record MudarStatusDto(string Status, string Motivo);
 
     [HttpPatch("{id:int}/status")]
