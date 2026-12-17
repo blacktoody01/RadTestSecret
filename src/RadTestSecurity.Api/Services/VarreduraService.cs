@@ -40,11 +40,12 @@ public class VarreduraService(
     IAuditRepository aAuditRepo,
     IJobQueueService aJobQueue) : IVarreduraService
 {
-    private static readonly string[] _ordem = ["Arquivos", "Checkagem", "Validacao", "SqliLab", "Dast", "Carga"];
+    private static readonly string[] _ordem = ["Recon", "Arquivos", "Checkagem", "Validacao", "SqliLab", "Dast", "Carga"];
 
     public static List<string> EtapasDaPolitica(PoliticaVarredura aPolitica, string aPerfil) =>
         _ordem.Where(t => PerfilVarredura.Permite(aPerfil, t) && t switch
         {
+            "Recon" => aPolitica.RodarRecon,
             "Arquivos" => aPolitica.RodarArquivos,
             "Checkagem" => aPolitica.RodarCheckagem,
             "Validacao" => aPolitica.RodarValidacao,

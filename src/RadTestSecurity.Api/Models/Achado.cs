@@ -40,8 +40,8 @@ public static class PerfilVarredura
     /// <summary>Etapas permitidas no perfil.</summary>
     public static bool Permite(string aPerfil, string aEtapa) => aPerfil switch
     {
-        Passivo  => aEtapa is "Arquivos" or "Checkagem",
-        Seguro   => aEtapa is "Arquivos" or "Checkagem" or "Validacao" or "SqliLab" or "Dast",
+        Passivo  => aEtapa is "Recon" or "Arquivos" or "Checkagem",
+        Seguro   => aEtapa is "Recon" or "Arquivos" or "Checkagem" or "Validacao" or "SqliLab" or "Dast",
         Completo => true,
         _ => false,
     };

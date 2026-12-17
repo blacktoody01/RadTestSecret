@@ -69,6 +69,7 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
             UPDATE PoliticaVarredura SET
                 ScoreMinimoCheckagem = @ScoreMinimoCheckagem, AltoBloqueia = @AltoBloqueia,
                 MaxDastHigh = @MaxDastHigh, MaxTaxaErroCarga = @MaxTaxaErroCarga, MaxP95Ms = @MaxP95Ms,
+                RodarRecon = @RodarRecon,
                 RodarArquivos = @RodarArquivos, RodarCheckagem = @RodarCheckagem, RodarValidacao = @RodarValidacao,
                 RodarSqliLab = @RodarSqliLab, RodarDast = @RodarDast, RodarCarga = @RodarCarga,
                 EtapaFalhaBloqueia = @EtapaFalhaBloqueia, PararNoPrimeiroBloqueio = @PararNoPrimeiroBloqueio,
@@ -223,7 +224,7 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
 
     private static readonly Dictionary<string, string> _tabelaModulo = new()
     {
-        ["Arquivos"] = "RunArquivos", ["Checkagem"] = "RunCheckagem", ["Validacao"] = "RunValidacao",
+        ["Recon"] = "RunRecon", ["Arquivos"] = "RunArquivos", ["Checkagem"] = "RunCheckagem", ["Validacao"] = "RunValidacao",
         ["SqliLab"] = "RunSqliLab", ["Dast"] = "RunDast", ["Carga"] = "RunCarga",
     };
 

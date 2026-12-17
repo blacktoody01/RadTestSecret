@@ -158,6 +158,10 @@ builder.Services.AddScoped<ISqliLabService, SqliLabService>();
 builder.Services.AddScoped<IArquivosService, ArquivosService>();
 builder.Services.AddScoped<IVarreduraService, VarreduraService>();
 builder.Services.AddScoped<IAchadoService, AchadoService>();
+builder.Services.AddScoped<IReconRepository, ReconRepository>();
+builder.Services.AddScoped<IReconService, ReconService>();
+builder.Services.AddSingleton<ReconWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ReconWorker>());
 builder.Services.AddScoped<ILaudoService, LaudoService>();
 builder.Services.AddScoped<IJobQueueService, JobQueueService>();
 

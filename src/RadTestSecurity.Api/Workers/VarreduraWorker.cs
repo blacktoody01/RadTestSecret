@@ -38,6 +38,7 @@ public class VarreduraWorker(
 
     private TimeSpan Limite(string aTipo) => aTipo switch
     {
+        "Recon" => TimeSpan.FromMinutes(25),
         "Arquivos" => TimeSpan.FromMinutes(20),
         "Checkagem" => TimeSpan.FromMinutes(15),
         "Validacao" => TimeSpan.FromMinutes(20),
@@ -205,6 +206,9 @@ public class VarreduraWorker(
         var obs = $"Varredura #{aRun.Id}" + (aRun.Versao is { Length: > 0 } v ? $" · versão {v}" : "");
         return aTipo switch
         {
+            "Recon" => await aSp.GetRequiredService<IReconService>().IniciarAsync(
+                new IniciarReconForm { AlvoId = aAlvo.Id, Profundidade = ProfundidadeRecon.DoPerfil(aRun.Perfil), ConfirmacaoExplicita = true },
+                uid, null),
             "Arquivos" => await aSp.GetRequiredService<IArquivosService>().IniciarAsync(
                 new IniciarArquivosForm { AlvoId = aAlvo.Id, VarrerSite = true }, uid, null),
             "Checkagem" => await aSp.GetRequiredService<ICheckService>().IniciarCheckagemAsync(
@@ -263,6 +267,12 @@ public class VarreduraWorker(
         var runRepo = aSp.GetRequiredService<IRunRepository>();
         switch (aTipo)
         {
+            case "Recon":
+            {
+                var r = await aSp.GetRequiredService<IReconRepository>().BuscarAsync(aRunId);
+                if (r == null || r.Status != "Concluido") return ([], r?.ResumoNarrativa ?? "O recon falhou.");
+                return (Normalizador.DeRecon(r), r.ResumoNarrativa ?? $"{r.TotalItens} item(ns).");
+            }
             case "Arquivos":
             {
                 var r = await aSp.GetRequiredService<IArquivosRepository>().BuscarAsync(aRunId);

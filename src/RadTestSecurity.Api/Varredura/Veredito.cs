@@ -43,6 +43,12 @@ public static class Normalizador
         return i > 1 && i < aLocal.Length - 1 && aLocal[(i + 1)..].All(char.IsDigit) ? aLocal[..i] : aLocal;
     }
 
+    public static List<AchadoEtapa> DeRecon(RunRecon aRun) =>
+        Unicos(aRun.Itens
+            .Where(i => i.Severidade != "Info")
+            .Select(i => new AchadoEtapa("Recon", $"{i.Tipo}|{i.Chave}",
+                $"{i.Tipo}: {i.Detalhe ?? i.Chave}", i.Severidade)));
+
     public static List<AchadoEtapa> DeArquivos(RunArquivos aRun) =>
         Unicos(aRun.Achados
             .Where(a => a.Severidade != "Info")
