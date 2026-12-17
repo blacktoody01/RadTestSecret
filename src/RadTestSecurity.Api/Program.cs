@@ -171,8 +171,35 @@ builder.Services.AddCors(options =>
         .AllowCredentials()));
 
 // Data Protection (senha da credencial de laboratório dos alvos).
-// Chaves ficam no perfil do usuário do Windows (%LOCALAPPDATA%\ASP.NET\DataProtection-Keys), protegidas por DPAPI.
-builder.Services.AddDataProtection().SetApplicationName("RadTestSecurity");
+// Fase 5: chaves persistidas em dbo.ChaveProtecaoDados em vez de %LOCALAPPDATA% — com DPAPI
+// por máquina, uma segunda instância (ou um container recriado) não conseguiria decifrar o que
+// a outra cifrou. Em Production exige certificado pra proteger a chave em repouso no banco;
+// falha a subida se não tiver, em vez de guardar chave em claro no banco silenciosamente.
+var connStringDataProtection = builder.Configuration.GetConnectionString("DefaultConnection")!;
+var dpBuilder = builder.Services.AddDataProtection()
+    .SetApplicationName("RadTestSecurity")
+    .AddKeyManagementOptions(o => o.XmlRepository = new DataProtectionSqlStore(connStringDataProtection));
+
+var thumbprintCertDataProtection = builder.Configuration["DataProtection:CertificadoThumbprint"];
+if (!string.IsNullOrWhiteSpace(thumbprintCertDataProtection))
+{
+    using var store = new System.Security.Cryptography.X509Certificates.X509Store(
+        System.Security.Cryptography.X509Certificates.StoreName.My,
+        System.Security.Cryptography.X509Certificates.StoreLocation.CurrentUser);
+    store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadOnly);
+    var cert = store.Certificates.Find(
+        System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint,
+        thumbprintCertDataProtection, validOnly: false).OfType<System.Security.Cryptography.X509Certificates.X509Certificate2>().FirstOrDefault()
+        ?? throw new InvalidOperationException($"Certificado {thumbprintCertDataProtection} (DataProtection:CertificadoThumbprint) não encontrado no repositório Cert:\\CurrentUser\\My.");
+    dpBuilder.ProtectKeysWithCertificate(cert);
+}
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException(
+        "DataProtection:CertificadoThumbprint ausente. Fora de Development as chaves do Data Protection " +
+        "(que protegem a credencial de laboratório dos alvos) não podem ficar em claro em dbo.ChaveProtecaoDados. " +
+        "Configure um certificado em Cert:\\CurrentUser\\My e aponte o thumbprint, ou rode como Development.");
+}
 builder.Services.AddSingleton<CredencialLabProtector>();
 
 // Repositórios
