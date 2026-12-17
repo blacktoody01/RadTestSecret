@@ -240,6 +240,9 @@ builder.Services.AddSingleton<ConectorFactory>();
 builder.Services.Configure<HttpEgressOptions>(builder.Configuration.GetSection("HttpEgress"));
 builder.Services.AddSingleton<RadHttp>();
 
+// Fase 9: nível de agressividade — adapta o PerfilVarredura já existente pra forma de gate.
+builder.Services.AddSingleton<IAgressividadeGate, AgressividadeGate>();
+
 // Fase 1: fila persistida em dbo.Job (substitui as filas em memória de cada worker).
 builder.Services.AddScoped<IJobQueue, JobRepository>();
 builder.Services.AddSingleton<ZapOrchestratorService>();

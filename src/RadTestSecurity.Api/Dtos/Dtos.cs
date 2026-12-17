@@ -147,7 +147,8 @@ public record IniciarDastDto(
     List<string> Vetores,      // SQLi | XSS | CSRF | JWT | IDOR | BizLogic | PathTraversal | Misconfig
     string Modo,               // Rapido | Completo
     bool ConfirmacaoExplicita, // deve ser true
-    List<int>? RotaIds = null  // rotas deste alvo escolhidas no ambiente
+    List<int>? RotaIds = null, // rotas deste alvo escolhidas no ambiente
+    string? Perfil = null      // Passivo | Seguro | Completo (fase 9); default depende do ambiente do alvo
 );
 
 public record TentativaDescobertaDto(

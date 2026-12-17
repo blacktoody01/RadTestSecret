@@ -454,7 +454,8 @@ public class DastService(
     IAlvoRepository aAlvoRepo,
     IRunRepository aRunRepo,
     IAuditRepository aAuditRepo,
-    IJobQueueService aJobQueue) : IDastService
+    IJobQueueService aJobQueue,
+    IAgressividadeGate aGate) : IDastService
 {
     private static readonly HashSet<string> _vetoresPermitidos =
         ["SQLi", "XSS", "CSRF", "JWT", "IDOR", "BizLogic", "PathTraversal", "Misconfig"];
@@ -470,6 +471,17 @@ public class DastService(
 
         var alvo = await aAlvoRepo.BuscarPorIdAsync(aDto.AlvoId)
             ?? throw new KeyNotFoundException($"Alvo {aDto.AlvoId} não encontrado.");
+
+        // Fase 9: DAST é a etapa mais ativa do catálogo (ZAP ataca de verdade). Sem perfil
+        // explícito, um alvo em Cliente nasce em Passivo — que não permite Dast — então uma
+        // chamada antiga (sem Perfil) contra um alvo Cliente passa a falhar aqui em vez de
+        // atacar silenciosamente. Pra rodar DAST num Cliente é preciso mandar Perfil=Completo
+        // de propósito, do mesmo jeito que Carga já exige ConfirmouProducao.
+        var perfil = aDto.Perfil ?? aGate.PerfilPadrao(alvo.Ambiente);
+        if (!aGate.Permite(perfil, "Dast"))
+            throw new InvalidOperationException(
+                $"Nível de agressividade '{perfil}' não permite Dast em {alvo.Nome} ({alvo.Ambiente}). " +
+                "Informe Perfil=Completo explicitamente se isto for autorizado.");
 
         if (aDto.RotaIds is { Count: > 0 })
         {
@@ -499,7 +511,9 @@ public class DastService(
             VetoresSolicitados = JsonSerializer.Serialize(vetoresValidos)
         };
         var runId = await aRunRepo.CriarDastAsync(run);
-        await aRunRepo.RegistrarMetadadosAsync(MetadadosReprodutibilidade.Capturar("Dast", runId));
+        var metadados = MetadadosReprodutibilidade.Capturar("Dast", runId);
+        metadados.NivelAgressividade = perfil;
+        await aRunRepo.RegistrarMetadadosAsync(metadados);
 
         await aAuditRepo.RegistrarAsync(new AuditLog
         {
