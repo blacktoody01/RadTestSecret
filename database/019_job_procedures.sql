@@ -3,6 +3,12 @@
 -- Execute APÓS 018_create_job_queue.sql
 -- ============================================================
 
+-- QUOTED_IDENTIFIER fica gravado na procedure no momento da criação (não vem da sessão de quem
+-- chama depois). Job_Reservar faz UPDATE contra a tabela que tem o índice filtrado IX_Job_Lease,
+-- e isso exige QUOTED_IDENTIFIER ON — sem isto aqui, toda reserva de job falha com erro 1934.
+SET QUOTED_IDENTIFIER ON;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.Job_Reservar
     @Tipo VARCHAR(30), @Worker VARCHAR(80), @LeaseMinutos INT = 10
 AS
