@@ -225,7 +225,7 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
     private static readonly Dictionary<string, string> _tabelaModulo = new()
     {
         ["Recon"] = "RunRecon", ["Arquivos"] = "RunArquivos", ["Checkagem"] = "RunCheckagem", ["Validacao"] = "RunValidacao",
-        ["SqliLab"] = "RunSqliLab", ["Dast"] = "RunDast", ["Carga"] = "RunCarga",
+        ["SqliLab"] = "RunSqliLab", ["Dast"] = "RunDast", ["Exploracao"] = "RunExploracao", ["Carga"] = "RunCarga",
     };
 
     /// <summary>Consulta leve para acompanhar a run de um módulo sem carregar os resultados.</summary>
