@@ -31,6 +31,21 @@ Execute na ordem, no SQL Server (`sqlcmd -f 65001` para manter acentos):
 10. `database/010_credencial_segundo_perfil.sql`
 11. `database/011_check_middleware_bypass.sql`
 12. `database/012_proxy_saida.sql` (proxy residencial de saída — modo de teste de rate limit por IP)
+13. `database/013_alvo_modo_teste.sql`
+14. `database/014_carga_status_codes.sql`
+15. `database/015_create_achado.sql` (achados persistentes, dedupe e reincidência)
+16. `database/016_create_recon.sql`
+17. `database/017_create_exploracao.sql`
+18. `database/018_create_job_queue.sql` + `database/019_job_procedures.sql` (fila de jobs persistida — substitui a fila em memória)
+19. `database/020_escopo_alvo.sql` (regras de escopo/SSRF por alvo)
+20. `database/021_login_lockout_e_token_version.sql` (lockout progressivo de login + revogação de JWT)
+21. `database/022_data_protection_keys.sql` (chaves de cifragem no banco, não mais em `%LOCALAPPDATA%`)
+22. `database/023_indices_performance.sql`
+23. `database/025_achado_fingerprint.sql` (cadeia de evidência com hash — `024` é reservada, não usada)
+24. `database/026_run_metadados.sql`
+25. `database/027_autorizacao_escopo.sql`
+
+Todas são idempotentes (rodar de novo não duplica nada) — seguro reexecutar a lista inteira numa base já migrada.
 
 Crie `src/RadTestSecurity.Api/appsettings.Database.json` (arquivo local, **não versionar**) com a connection string e a chave do JWT:
 
@@ -116,7 +131,7 @@ Os segredos encontrados **nunca são gravados**: a evidência sai mascarada (`RA
 Para Analistas varrerem pastas, libere as raízes no `appsettings.json`:
 
 ```json
-"Arquivos": { "PastasPermitidas": [ "E:\OUTROS PROJETOS" ] }
+"Arquivos": { "PastasPermitidas": [ "C:\\caminho\\para\\seus\\projetos" ] }
 ```
 
 Sem lista, só Admin pode apontar uma pasta (qualquer uma). O `.zip` vale para todos (máx. 200 MB; se a API estiver no IIS, ajuste também `maxAllowedContentLength`).
@@ -222,4 +237,4 @@ Se a API estiver rodando (arquivo `.exe` travado), use `-o` para outra pasta de 
 
 ## Filas
 
-As filas dos workers ficam em memória. Ao subir, a API marca como **Erro** o que estava "Rodando" (foi interrompido) e recoloca na fila o que estava "Aguardando". Numa segunda instância apontando para o mesmo banco, desligue com `Filas__RecuperarNaSubida=false`.
+As filas dos workers ficam persistidas em `dbo.Job` (não mais em memória): cada worker reserva job por lease e, se a API cair no meio de um processamento, qualquer instância devolve o job com lease vencido à fila em até 60s — não precisa ser a mesma instância que começou. Ao subir, a API só marca como **Erro** execuções órfãs de antes dessa migração (sem `Job` correspondente); o resto fica por conta do lease. Numa segunda instância apontando para o mesmo banco, ambas podem processar a mesma fila sem duplicar trabalho; para desligar a reconciliação na subida, `Filas__RecuperarNaSubida=false`.
