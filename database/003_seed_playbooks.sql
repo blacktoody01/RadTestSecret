@@ -11,11 +11,15 @@ GO
 -- ============================================================
 -- CONECTORES
 -- ============================================================
-INSERT INTO Conector (Codigo, Nome, Descricao) VALUES
-('GestaoDesconto', 'RAD Gestão de Descontos',
- 'Conector para a aplicação RAD Gestão de Descontos: Next.js estático + ASP.NET Core 8 API no IIS'),
-('Generico', 'Conector Genérico',
- 'Conector genérico para qualquer aplicação web: health + URLs informadas pelo time');
+-- Idempotente: a chave única real é Codigo (UQ da 002); Nome também é conferido (índice único na 034).
+IF NOT EXISTS (SELECT 1 FROM dbo.Conector WHERE Codigo = N'GestaoDesconto' OR Nome = N'RAD Gestão de Descontos')
+    INSERT INTO dbo.Conector (Codigo, Nome, Descricao) VALUES
+    (N'GestaoDesconto', N'RAD Gestão de Descontos',
+     N'Conector para a aplicação RAD Gestão de Descontos: Next.js estático + ASP.NET Core 8 API no IIS');
+IF NOT EXISTS (SELECT 1 FROM dbo.Conector WHERE Codigo = N'Generico' OR Nome = N'Conector Genérico')
+    INSERT INTO dbo.Conector (Codigo, Nome, Descricao) VALUES
+    (N'Generico', N'Conector Genérico',
+     N'Conector genérico para qualquer aplicação web: health + URLs informadas pelo time');
 GO
 
 -- ============================================================
@@ -23,6 +27,7 @@ GO
 -- Senha inicial: definida localmente (nao versionada). Trocar no primeiro login.
 -- Hash BCrypt gerado offline
 -- ============================================================
+IF NOT EXISTS (SELECT 1 FROM dbo.Usuario WHERE Email = N'admin@radinfo.com.br')
 INSERT INTO Usuario (Nome, Email, SenhaHash, Papel) VALUES
 ('Administrador RAD', 'admin@radinfo.com.br',
  '$2a$11$u7gpwru1KUKiShZWoFfRL.d9K.fXOz3qxGU3LfwnrOB9TkBuTojZK', 'Admin');
@@ -31,6 +36,8 @@ GO
 -- ============================================================
 -- PLAYBOOK: API ASP.NET Core (padrão RAD)
 -- ============================================================
+IF NOT EXISTS (SELECT 1 FROM dbo.Playbook WHERE Nome = N'API ASP.NET Core (RAD Padrão)')
+BEGIN
 DECLARE @PbApiId INT;
 INSERT INTO Playbook (Nome, Descricao, TipoApp) VALUES
 ('API ASP.NET Core (RAD Padrão)',
@@ -64,11 +71,14 @@ INSERT INTO PlaybookControle (PlaybookId, ControleCodigo, Nome, Categoria, Descr
 (@PbApiId, 'CFG-01',  'Pool IIS isolado',         'Config','Pool dedicado, 32-bit off, identity correta.',             'Medium',   23),
 (@PbApiId, 'CFG-02',  'appsettings não expostos', 'Config','GET /appsettings.json → 404.',                             'High',     24),
 (@PbApiId, 'CFG-03',  'Swagger não em produção',  'Config','GET /swagger em Cliente → 404 (aviso se 200).',           'Medium',   25);
+END
 GO
 
 -- ============================================================
 -- PLAYBOOK: Front Estático IIS
 -- ============================================================
+IF NOT EXISTS (SELECT 1 FROM dbo.Playbook WHERE Nome = N'Front Estático IIS (Next.js export)')
+BEGIN
 DECLARE @PbFrontId INT;
 INSERT INTO Playbook (Nome, Descricao, TipoApp) VALUES
 ('Front Estático IIS (Next.js export)',
@@ -86,11 +96,14 @@ INSERT INTO PlaybookControle (PlaybookId, ControleCodigo, Nome, Categoria, Descr
 (@PbFrontId, 'FRT-05',  'Front retorna HTML',      'Front', 'GET / → 200 HTML.',                            'Medium',   7),
 (@PbFrontId, 'CFG-02',  'appsettings não expostos','Config','appsettings.json não acessível via web.',       'High',     8),
 (@PbFrontId, 'CFG-03',  'Swagger não em produção', 'Config','Swagger ausente no ambiente Cliente.',         'Medium',   9);
+END
 GO
 
 -- ============================================================
 -- PLAYBOOK: App Genérica
 -- ============================================================
+IF NOT EXISTS (SELECT 1 FROM dbo.Playbook WHERE Nome = N'Aplicação Genérica')
+BEGIN
 DECLARE @PbGenId INT;
 INSERT INTO Playbook (Nome, Descricao, TipoApp) VALUES
 ('Aplicação Genérica',
@@ -105,12 +118,14 @@ INSERT INTO PlaybookControle (PlaybookId, ControleCodigo, Nome, Categoria, Descr
 (@PbGenId, 'HTTP-10', 'CORS seguro',             'Http', 'Origem não irrestrita.',      'High',     4),
 (@PbGenId, 'API-01',  'Health anônimo',          'Api',  'Health endpoint acessível.',  'High',     5),
 (@PbGenId, 'API-02',  'Rotas exigem auth',       'Api',  'Endpoint protegido → 401.',   'Critical', 6);
+END
 GO
 
 -- ============================================================
 -- CONFIGURAÇÕES PADRÃO DO SISTEMA
 -- ============================================================
-INSERT INTO Configuracao (Chave, Valor, Descricao) VALUES
+INSERT INTO Configuracao (Chave, Valor, Descricao)
+SELECT v.Chave, v.Valor, v.Descricao FROM (VALUES
 ('Carga.VusMaximoGlobal',     '100',  'Número máximo de VUs em qualquer run de carga'),
 ('Carga.RpsMaximoGlobal',     '500',  'RPS máximo global (teto de segurança)'),
 ('Carga.LimiarAbortErroPerc', '15',   'Taxa de erro % para abortar run automaticamente'),
@@ -118,7 +133,9 @@ INSERT INTO Configuracao (Chave, Valor, Descricao) VALUES
 ('Dast.ZapHost',              'localhost', 'Host do daemon OWASP ZAP'),
 ('Dast.TimeoutSegundos',      '600',  'Timeout máximo de um scan DAST'),
 ('Auth.JwtExpMinutos',        '480',  'Expiração do JWT em minutos (8h)'),
-('Sistema.Versao',            '1.0.0','Versão atual do RadTestSecurity');
+('Sistema.Versao',            '1.0.0','Versão atual do RadTestSecurity')
+) AS v (Chave, Valor, Descricao)
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Configuracao c WHERE c.Chave = v.Chave);
 GO
 
 PRINT 'Seed concluído com sucesso.';

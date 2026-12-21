@@ -49,6 +49,7 @@ Execute na ordem, no SQL Server (`sqlcmd -f 65001` para manter acentos):
 28. `database/031_confianca.sql` (fidelidade C — 'Suspeita' na confiança, `Achado.Situacao`)
 29. `database/032_papel_evidencia.sql` (fidelidade D — papel da evidência)
 30. `database/033_status_incompleto.sql` (fidelidade E — status Incompleto dos runs)
+31. `database/034_conector_nome_unico.sql` (índice único em `Conector.Nome`)
 
 As flags `Fidelidade:*` do `appsettings.json` vêm desligadas: sem elas os módulos rodam como antes (ver `RELATORIO.md`).
 
