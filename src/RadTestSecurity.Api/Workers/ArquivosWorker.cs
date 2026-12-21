@@ -60,7 +60,19 @@ public class ArquivosWorker(
 
             if (run.VarrerSite)
             {
-                verificados += await VarrerSiteAsync(alvo.BaseRotas, achados, aCt);
+                if (Fidelidade.Ligado(aConfig, Fidelidade.Arquivos))
+                {
+                    // Bloco A: sonda de baseline por run + regra "só Real e com assinatura" (flag Fidelidade:Arquivos).
+                    var baseline = scope.ServiceProvider.GetRequiredService<BaselineResposta>();
+                    var repoBaseline = scope.ServiceProvider.GetRequiredService<IRunBaselineRepository>();
+                    verificados += await VarrerSiteAsync(alvo.BaseRotas, achados, aCt, baseline, alvo.Id, aRunId,
+                        (caminho, r) => repoBaseline.RegistrarAsync(aRunId, caminho, r.Status,
+                            NormalizadorCorpo.Hash(r.Texto), r.Texto.Length, r.ContentType));
+                }
+                else
+                {
+                    verificados += await VarrerSiteAsync(alvo.BaseRotas, achados, aCt);
+                }
             }
             await repo.AtualizarProgressoAsync(aRunId, run.VarrerCodigo ? 50 : 90, "Rodando");
 
@@ -134,7 +146,24 @@ public class ArquivosWorker(
         "Troque a chave/senha (considere vazada). Tire o segredo do front: o front chama um endpoint do backend, e só o backend usa a chave. " +
         "Lembre: toda variável VITE_ / REACT_APP_ vai parar no JavaScript publicado.";
 
-    internal static async Task<int> VarrerSiteAsync(string aUrlBase, List<AchadoArquivo> aAchados, CancellationToken aCt)
+    /// <summary>Bloco A: tipo de assinatura esperado para a sonda ("" = desconhecido, Confere devolve true).</summary>
+    internal static string TipoAssinatura(Sonda aSonda) => aSonda.Codigo switch
+    {
+        "SITE-ENV" => "env",
+        "SITE-GIT" when aSonda.Caminho.EndsWith("/HEAD", StringComparison.Ordinal) => "githead",
+        "SITE-BACKUP" => "zip",
+        "SITE-DUMP" => "sql",
+        _ => "",
+    };
+
+    /// <param name="aBaseline">
+    /// Bloco A (só com Fidelidade:Arquivos): quando informado, sonda um caminho inexistente,
+    /// registra o baseline do alvo e só emite achado com Classificacao == Real e assinatura conferida.
+    /// Nulo = comportamento anterior.
+    /// </param>
+    internal static async Task<int> VarrerSiteAsync(string aUrlBase, List<AchadoArquivo> aAchados, CancellationToken aCt,
+        BaselineResposta? aBaseline = null, int aAlvoId = 0, int aSeed = 0,
+        Func<string, RespostaSonda, Task>? aAoRegistrarBaseline = null)
     {
         using var handler = new HttpClientHandler
         {
@@ -154,6 +183,17 @@ public class ArquivosWorker(
         var basePonto = await BaixarAsync(http, $"{raiz}.rts-{marca}", 256 * 1024, aCt);
         var basePasta = await BaixarAsync(http, $"{raiz}rts-{marca}/", 256 * 1024, aCt);
 
+        if (aBaseline != null)
+        {
+            var caminhoSonda = aBaseline.CaminhoSonda(aSeed);
+            var respSonda = await BaixarAsync(http, raiz + caminhoSonda.TrimStart('/'), 256 * 1024, aCt);
+            if (respSonda != null)
+            {
+                aBaseline.Registrar(aAlvoId, respSonda.Status, respSonda.Texto, respSonda.ContentType);
+                if (aAoRegistrarBaseline != null) await aAoRegistrarBaseline(caminhoSonda, respSonda);
+            }
+        }
+
         var verificados = 0;
         foreach (var sonda in SondasSite.Sondas)
         {
@@ -168,6 +208,12 @@ public class ArquivosWorker(
                 : baseNormal;
 
             if (!SondasSite.EstaExposto(sonda, resp, baseline)) continue;
+
+            // Bloco A: achado só sai quando a resposta é Real e a assinatura do tipo confere.
+            if (aBaseline != null
+                && (aBaseline.Classificar(aAlvoId, resp.Status, resp.Texto, resp.ContentType) != ClassificacaoResposta.Real
+                    || !AssinaturaConteudo.Confere(TipoAssinatura(sonda), resp.Corpo, resp.Texto)))
+                continue;
 
             List<AchadoArquivo> segredos = resp.PareceHtml ? [] : RegrasConteudo.Analisar(sonda.Caminho.TrimStart('/'), resp.Texto, "Site", url);
             aAchados.Add(new AchadoArquivo

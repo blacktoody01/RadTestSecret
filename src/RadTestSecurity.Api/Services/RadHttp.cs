@@ -7,7 +7,9 @@ namespace RadTestSecurity.Api.Services;
 
 public sealed record RespostaRadHttp(
     HttpStatusCode Status, string UrlFinal, IReadOnlyDictionary<string, string> Headers,
-    byte[] Corpo, bool Truncado, string Sha256, TimeSpan Duracao, IReadOnlyList<string> Saltos);
+    byte[] Corpo, bool Truncado, string Sha256, TimeSpan Duracao, IReadOnlyList<string> Saltos,
+    ClassificacaoResposta Classificacao = ClassificacaoResposta.SemBaseline,
+    string? ContentType = null);
 
 public sealed class EscopoSaidaException(string aUrl, string aMotivo)
     : Exception($"Saída bloqueada para {aUrl}: {aMotivo}");
@@ -26,8 +28,11 @@ public sealed class HttpEgressOptions
 /// Ainda não está plugada nos módulos existentes (Checks/Validacao/Sqli/Arquivos/Recon/Exploracao) —
 /// isso é integração módulo a módulo, deliberadamente fora desta fase (ver commit).
 /// </summary>
-public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> aLogger)
+public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> aLogger, BaselineResposta aBaseline)
 {
+    /// <summary>Bloco A: baseline de soft-404 por alvo (Singleton compartilhado).</summary>
+    public BaselineResposta Baseline => aBaseline;
+
     private const int MaxTentativas = 3;
 
     /// <summary>
@@ -36,7 +41,7 @@ public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> 
     /// </summary>
     public async Task<RespostaRadHttp> EnviarAsync(
         string aUrlBase, RegrasEscopo aEscopo, Func<HttpRequestMessage> aMontar,
-        string? aCorrelacao, CancellationToken aCt)
+        string? aCorrelacao, CancellationToken aCt, int? aAlvoId = null)
     {
         var inicio = DateTime.UtcNow;
         var saltos = new List<string>();
@@ -95,10 +100,17 @@ public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> 
 
                 var (corpo, truncado) = await LerComTetoAsync(resp, maxBytes, aCt);
                 var sha = Convert.ToHexString(SHA256.HashData(corpo)).ToLowerInvariant();
+                var tipo = resp.Content.Headers.ContentType?.MediaType;
+
+                // Bloco A: com alvo informado, classifica contra o baseline do alvo.
+                // Sem alvo, fica SemBaseline (comportamento anterior intacto).
+                var classificacao = aAlvoId is { } alvoId
+                    ? aBaseline.Classificar(alvoId, (int)resp.StatusCode, System.Text.Encoding.UTF8.GetString(corpo), tipo)
+                    : ClassificacaoResposta.SemBaseline;
 
                 return new RespostaRadHttp(resp.StatusCode, url.ToString(),
                     resp.Headers.ToDictionary(h => h.Key, h => string.Join(", ", h.Value)),
-                    corpo, truncado, sha, DateTime.UtcNow - inicio, saltos);
+                    corpo, truncado, sha, DateTime.UtcNow - inicio, saltos, classificacao, tipo);
             }
 
             proximoSalto: ;

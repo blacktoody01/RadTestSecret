@@ -244,6 +244,10 @@ builder.Services.AddSingleton<ConectorFactory>();
 builder.Services.Configure<HttpEgressOptions>(builder.Configuration.GetSection("HttpEgress"));
 builder.Services.AddSingleton<RadHttp>();
 
+// Fidelidade, bloco A: baseline de resposta (soft-404) por alvo. Só é consultado com Fidelidade:<Modulo> ligado.
+builder.Services.AddSingleton<BaselineResposta>();
+builder.Services.AddScoped<IRunBaselineRepository, RunBaselineRepository>();
+
 // Fase 9: nível de agressividade — adapta o PerfilVarredura já existente pra forma de gate.
 builder.Services.AddSingleton<IAgressividadeGate, AgressividadeGate>();
 
