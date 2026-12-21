@@ -441,3 +441,18 @@ INSERT falha, nada fica gravado.
 8. **Suspeita no título:** o título do achado ganha "(suspeita: <motivo>)", e o veredito (com `Veredito` ligado) trata como ressalva. Com `Achados` ligado, o `ComConfianca` não promove a Confirmado o que o módulo decidiu como Suspeita.
 9. **Critério de ligar `Achados`:** o código usa a constante `PapelEvidencia.Controle`, não o literal. Use `grep -rn "PapelEvidencia.Controle" src/`; hoje cobre o módulo Arquivos.
 10. Os contadores do `RunArquivos` (críticos, altos...) e a narrativa do módulo contam a severidade, inclusive de Suspeita. O veredito da varredura é o que separa por confiança.
+
+## Rodada 3 — seeds, Provavel, UI (21/12/2026)
+- **Seeds da 003 idempotentes** (`8293b3b`):
+  - Conectores entram por Codigo/Nome, o admin por Email, cada playbook com seus controles por Nome, e as configurações por Chave.
+  - Migration **034** cria `UX_Conector_Nome`; é idempotente e para com erro se houver nome repetido.
+  - Antes, nenhuma das bases (CI e a do usuário) tinha Nome repetido.
+  - `executar-todas.ps1` rodou duas vezes seguidas no banco CI com exit 0. Contagens iguais depois da 2ª: 2 conectores, 1 usuário, 3 playbooks, 43 controles, 8 configurações.
+  - Divergência: a chave única que estourava era `Conector.Codigo` (UQ da 002), não Nome. A guarda confere os dois.
+- **Provavel** (`470cb9d`): fica Provavel e entra como ressalva, nunca reprovação. Detalhe no bloco C.
+- **D.3 Arquivos** (`af4d79c`): seção acima.
+- **UI:**
+  - `rodar-tudo.bat` subiu a API em :5189 (`/health/ready` Healthy) e a UI em :5173, contra o banco do próprio usuário (`appsettings.Database.json` intocado). O bat também abre o navegador padrão.
+  - Conferência única no navegador: a tela de login abriu, o login com o admin seed (senha local) funcionou, e a Visão Geral carregou com as últimas execuções do usuário.
+  - API e UI ficaram no ar.
+  - As migrations 034 e 035 **não** foram aplicadas no banco do usuário: com as flags desligadas, o código não usa as colunas novas.
