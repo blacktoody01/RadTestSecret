@@ -17,6 +17,10 @@ public interface IAchadoRepository
 
     /// <summary>Fase 7: histórico de evidência à prova de adulteração (cada item amarrado por hash no anterior).</summary>
     Task RegistrarEvidenciaAsync(int aAchadoId, string aConteudoMascarado, int? aRunId);
+    /// <summary>Bloco D: evidência com papel (exige a migration 032). Só com Fidelidade:Achados.</summary>
+    Task RegistrarEvidenciaPapelAsync(int aAchadoId, string aConteudo, string aPapel, int? aRunId);
+    /// <summary>Bloco D: grava a marca de situação (exige a migration 031). Só com Fidelidade:Achados.</summary>
+    Task AtualizarSituacaoAsync(int aAchadoId, string? aSituacao);
     Task<List<(string ConteudoMascarado, string Hash, string? HashAnterior, DateTime CriadoEm)>> HistoricoEvidenciaAsync(int aAchadoId);
 }
 
@@ -163,6 +167,29 @@ public class AchadoRepository(IConfiguration aConfiguration) : IAchadoRepository
             INSERT INTO Evidencia (AchadoId, ConteudoMascarado, HashAnterior, Hash, RunId)
             VALUES (@AchadoId, @Conteudo, @HashAnterior, @Hash, @RunId)
             """, new { AchadoId = aAchadoId, Conteudo = conteudo, HashAnterior = hashAnterior, Hash = hash, RunId = aRunId });
+    }
+
+    public async Task RegistrarEvidenciaPapelAsync(int aAchadoId, string aConteudo, string aPapel, int? aRunId)
+    {
+        var conteudo = RadTestSecurity.Api.Services.SecretMasker.Mascarar(aConteudo);
+        using var conn = Conn();
+        var hashAnterior = await conn.ExecuteScalarAsync<string?>(
+            "SELECT TOP 1 Hash FROM Evidencia WHERE AchadoId = @AchadoId ORDER BY Id DESC",
+            new { AchadoId = aAchadoId });
+
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes((hashAnterior ?? "") + conteudo))).ToLowerInvariant();
+
+        await conn.ExecuteAsync("""
+            INSERT INTO Evidencia (AchadoId, ConteudoMascarado, HashAnterior, Hash, RunId, Papel)
+            VALUES (@AchadoId, @Conteudo, @HashAnterior, @Hash, @RunId, @Papel)
+            """, new { AchadoId = aAchadoId, Conteudo = conteudo, HashAnterior = hashAnterior, Hash = hash, RunId = aRunId, Papel = aPapel });
+    }
+
+    public async Task AtualizarSituacaoAsync(int aAchadoId, string? aSituacao)
+    {
+        using var conn = Conn();
+        await conn.ExecuteAsync("UPDATE Achado SET Situacao = @Situacao WHERE Id = @Id", new { Id = aAchadoId, Situacao = aSituacao });
     }
 
     public async Task<List<(string ConteudoMascarado, string Hash, string? HashAnterior, DateTime CriadoEm)>> HistoricoEvidenciaAsync(int aAchadoId)

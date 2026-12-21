@@ -110,7 +110,7 @@ public class VarreduraWorker(
                     var (achados, resumo) = statusFinal == null
                         ? ([], $"Tempo esgotado ({Limite(etapa.Tipo).TotalMinutes:0} min). A execução #{runModulo} continua no módulo.")
                         : await LerResultadoAsync(scope.ServiceProvider, repo, etapa.Tipo, runModulo, politica, mapaSeveridade);
-                    if (soConfirmado) achados = ComConfianca(achados);
+                    if (soConfirmado) achados = ComConfianca(achados, Fidelidade.Ligado(aConfig, Fidelidade.Achados));
 
                     etapa.Status = statusFinal is "Concluido" or "Abortado" ? "Concluido" : "Erro";
                     etapa.Resumo = Cortar(resumo, 1000);
@@ -264,8 +264,13 @@ public class VarreduraWorker(
     /// recebe a confiança que o AchadoClassificador já grava em dbo.Achado (Confirmado = provado;
     /// Provavel/Heuristico não são reprodução e contam como suspeita no veredito).
     /// </summary>
-    internal static List<AchadoEtapa> ComConfianca(List<AchadoEtapa> aAchados) =>
-        aAchados.Select(a => a.Confianca != null ? a
+    /// <param name="aExigirEvidencia">
+    /// Bloco D (Fidelidade:Achados): a confiança vem da regra de três evidências — a mesma que o
+    /// AchadoService usa para gravar —, para o veredito e o achado persistido não divergirem.
+    /// </param>
+    internal static List<AchadoEtapa> ComConfianca(List<AchadoEtapa> aAchados, bool aExigirEvidencia = false) =>
+        aAchados.Select(a => aExigirEvidencia ? a with { Confianca = RegraEvidencia.Avaliar(a.Evidencias).Confianca }
+                : a.Confianca != null ? a
                 : a with { Confianca = AchadoClassificador.Classificar(a.Etapa, a.Chave, a.Titulo).Confianca })
             .ToList();
 

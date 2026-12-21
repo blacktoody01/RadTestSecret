@@ -78,14 +78,21 @@ public interface IAchadoService
 public class AchadoService(
     IAchadoRepository aRepo,
     IAlvoRepository aAlvoRepo,
-    IAuditRepository aAuditRepo) : IAchadoService
+    IAuditRepository aAuditRepo,
+    IConfiguration? aConfig = null) : IAchadoService
 {
     public async Task RegistrarAsync(int aAlvoId, int aRunId, IEnumerable<AchadoEtapa> aAchados)
     {
+        // Bloco D (Fidelidade:Achados): exige Prova, Controle e Baseline; sem os três → Suspeita + SemControle.
+        var exigirEvidencia = Fidelidade.Ligado(aConfig, Fidelidade.Achados);
+
         foreach (var achado in aAchados)
         {
             var (cwe, confianca, remediacao) = AchadoClassificador.Classificar(achado.Etapa, achado.Chave, achado.Titulo);
-            await aRepo.UpsertAsync(new Achado
+            string? situacao = null;
+            if (exigirEvidencia) (confianca, situacao) = RegraEvidencia.Avaliar(achado.Evidencias);
+
+            var (id, _) = await aRepo.UpsertAsync(new Achado
             {
                 AlvoId = aAlvoId,
                 Etapa = achado.Etapa,
@@ -96,7 +103,13 @@ public class AchadoService(
                 Cwe = cwe,
                 Remediacao = remediacao,
                 UltimoRunId = aRunId,
+                Situacao = situacao,
             });
+
+            if (!exigirEvidencia) continue;
+            await aRepo.AtualizarSituacaoAsync(id, situacao);
+            foreach (var evidencia in achado.Evidencias ?? [])
+                await aRepo.RegistrarEvidenciaPapelAsync(id, evidencia.Conteudo, evidencia.Papel, aRunId);
         }
     }
 

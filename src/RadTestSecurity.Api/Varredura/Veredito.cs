@@ -6,8 +6,9 @@ namespace RadTestSecurity.Api.Varredura;
 /// <summary>Um achado de qualquer etapa, no mesmo formato. Chave = identifica o achado dentro da etapa (usada nas exceções).</summary>
 /// <param name="Bloqueia">Força o nível (ex.: score abaixo do mínimo). null = decide pela severidade.</param>
 /// <param name="Confianca">Bloco C/D: Confirmado | Suspeita (ou a confiança legada). null = não informado.</param>
+/// <param name="Evidencias">Bloco D: evidências com papel (Prova, Controle, Baseline). null = o módulo não informou.</param>
 public record AchadoEtapa(string Etapa, string Chave, string Titulo, string Severidade, bool? Bloqueia = null,
-    string? Confianca = null);
+    string? Confianca = null, IReadOnlyList<EvidenciaPapel>? Evidencias = null);
 
 /// <summary>Uma linha do veredito. Nivel: Bloqueia | Ressalva | Aceito.</summary>
 public record Motivo(

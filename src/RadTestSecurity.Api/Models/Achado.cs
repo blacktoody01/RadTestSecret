@@ -26,6 +26,8 @@ public class Achado
     public DateTime? ResolvidoEm { get; set; }
     public int? ResolvidoPorId { get; set; }
     public string? MotivoStatus { get; set; }
+    /// <summary>Bloco D: marca de situação (ex.: SemControle). Coluna da migration 031; só gravada com Fidelidade:Achados.</summary>
+    public string? Situacao { get; set; }
 }
 
 /// <summary>Perfis de execução. Quanto mais agressivo, mais coisa pode quebrar no alvo.</summary>
