@@ -120,9 +120,31 @@ public sealed class LiveOpsBus
         if (cota.Qtd > LinhasHttpPorSegundoPorJob) return;
 
         var nivel = aStatus switch { null => "erro", >= 500 => "erro", >= 400 => "warn", _ => "http" };
-        var alvo = aUri is null ? "?" : aUri.PathAndQuery;
-        Publicar(nivel, $"{aMetodo} {alvo} → {(aStatus?.ToString() ?? "falha")} {aMs:0}ms", job);
+        Publicar(nivel, $"{DescreverRequisicao(aMetodo, aUri, job.Host)} → {(aStatus?.ToString() ?? "falha")} {aMs:0}ms", job);
     }
+
+    /// <summary>
+    /// Texto curto da requisição. Para o alvo do job basta o caminho; para outro host, o host vem junto.
+    /// Chamadas à API do ZAP (sendRequest) mostram a requisição que o ZAP dispara no alvo, não a URL codificada.
+    /// </summary>
+    public static string DescreverRequisicao(string aMetodo, Uri? aUri, string? aHostJob)
+    {
+        if (aUri is null) return $"{aMetodo} ?";
+        if (aUri.AbsolutePath.StartsWith("/JSON/", StringComparison.OrdinalIgnoreCase))
+        {
+            var partes = aUri.AbsolutePath.Trim('/').Split('/');   // JSON/<componente>/<action|view>/<nome>
+            var pedido = System.Web.HttpUtility.ParseQueryString(aUri.Query)["request"];
+            var linha = pedido?.Split('\n')[0].Trim();
+            if (!string.IsNullOrEmpty(linha)) return $"[zap] {Encurtar(linha.Replace(" HTTP/1.1", "").Replace(" HTTP/1.0", ""))}";
+            return $"[zap] {string.Join(' ', partes.Skip(1))}";
+        }
+        var caminho = Encurtar(aUri.PathAndQuery);
+        return string.Equals(aUri.Host, aHostJob, StringComparison.OrdinalIgnoreCase)
+            ? $"{aMetodo} {caminho}"
+            : $"{aMetodo} {aUri.Authority}{caminho}";
+    }
+
+    private static string Encurtar(string aTexto) => aTexto.Length > 140 ? aTexto[..140] + "…" : aTexto;
 
     /// <summary>Requisições por segundo, do mais antigo ao mais novo (60 pontos).</summary>
     public List<(int Ok, int Erro)> Trafego()

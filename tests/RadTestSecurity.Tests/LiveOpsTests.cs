@@ -75,6 +75,21 @@ public class LiveOpsTests
     }
 
     [Fact]
+    public void Requisicao_ao_ZAP_mostra_o_que_o_ZAP_dispara_no_alvo()
+    {
+        var uri = new Uri("http://localhost:8090/JSON/core/action/sendRequest/?request=GET%20http%3A%2F%2F192.168.1.123%3A3100%2Fapi%2Fx%20HTTP%2F1.1%0D%0AHost%3A%20192.168.1.123&followRedirects=false");
+        Assert.Equal("[zap] GET http://192.168.1.123:3100/api/x", LiveOpsBus.DescreverRequisicao("GET", uri, "192.168.1.123"));
+        Assert.Equal("[zap] core view alerts", LiveOpsBus.DescreverRequisicao("GET", new Uri("http://localhost:8090/JSON/core/view/alerts/?baseurl=x"), "a"));
+    }
+
+    [Fact]
+    public void Requisicao_a_outro_host_mostra_o_host()
+    {
+        Assert.Equal("GET /api", LiveOpsBus.DescreverRequisicao("GET", new Uri("https://alvo.local/api"), "alvo.local"));
+        Assert.Equal("GET cdn.local:8443/a.js", LiveOpsBus.DescreverRequisicao("GET", new Uri("https://cdn.local:8443/a.js"), "alvo.local"));
+    }
+
+    [Fact]
     public void Http_fora_de_job_conta_mas_nao_vira_linha()
     {
         var bus = new LiveOpsBus();
