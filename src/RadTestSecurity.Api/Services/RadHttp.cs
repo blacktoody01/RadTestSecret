@@ -9,7 +9,8 @@ public sealed record RespostaRadHttp(
     HttpStatusCode Status, string UrlFinal, IReadOnlyDictionary<string, string> Headers,
     byte[] Corpo, bool Truncado, string Sha256, TimeSpan Duracao, IReadOnlyList<string> Saltos,
     ClassificacaoResposta Classificacao = ClassificacaoResposta.SemBaseline,
-    string? ContentType = null);
+    string? ContentType = null,
+    ContextoSessao Eixo = ContextoSessao.Anonimo);
 
 public sealed class EscopoSaidaException(string aUrl, string aMotivo)
     : Exception($"Saída bloqueada para {aUrl}: {aMotivo}");
@@ -41,6 +42,7 @@ public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> 
     /// </summary>
     public async Task<RespostaRadHttp> EnviarAsync(
         string aUrlBase, RegrasEscopo aEscopo, Func<HttpRequestMessage> aMontar,
+        ContextoSessao aEixo, Models.SessaoAlvo aSessao,
         string? aCorrelacao, CancellationToken aCt, int? aAlvoId = null)
     {
         var inicio = DateTime.UtcNow;
@@ -62,6 +64,8 @@ public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> 
                 req.RequestUri = url;
                 req.Headers.UserAgent.ParseAdd($"RadTestSecurity/{aOpts.Value.Versao}");
                 if (aCorrelacao is not null) req.Headers.Add("X-RadTest-Run-Id", aCorrelacao);
+                // Bloco B: a identidade do eixo vai em toda requisição (Bearer ou cookies; anônimo = nada).
+                SessaoHttp.Aplicar(req.Headers, aSessao);
 
                 using var handler = CriarHandler(aEscopo);
                 using var cliente = new HttpClient(handler) { Timeout = aOpts.Value.Timeout };
@@ -110,7 +114,7 @@ public sealed class RadHttp(IOptions<HttpEgressOptions> aOpts, ILogger<RadHttp> 
 
                 return new RespostaRadHttp(resp.StatusCode, url.ToString(),
                     resp.Headers.ToDictionary(h => h.Key, h => string.Join(", ", h.Value)),
-                    corpo, truncado, sha, DateTime.UtcNow - inicio, saltos, classificacao, tipo);
+                    corpo, truncado, sha, DateTime.UtcNow - inicio, saltos, classificacao, tipo, aEixo);
             }
 
             proximoSalto: ;

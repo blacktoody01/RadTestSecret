@@ -140,12 +140,15 @@ public class ResultadoControle
     public string ControleCodigo { get; set; } = string.Empty;
     public string NomeControle { get; set; } = string.Empty;
     public string Categoria { get; set; } = string.Empty;
-    public string Status { get; set; } = string.Empty; // Passou | Falhou | Aviso | Pulado
+    public string Status { get; set; } = string.Empty; // Passou | Falhou | Aviso | Pulado (+ NaoAplicavel | Incompleto com Fidelidade)
     public string? Detalhe { get; set; }
     public string? Evidencia { get; set; }
     public string? Recomendacao { get; set; }
     public int? DuracaoMs { get; set; }
     public DateTime ColetadoEm { get; set; }
+    /// <summary>Bloco B: Anonimo | PerfilA | PerfilB (só preenchido com Fidelidade:Checks).</summary>
+    public string? Eixo { get; set; }
+    public string? NaoAplicavelMotivo { get; set; }
 }
 
 public class RunDast

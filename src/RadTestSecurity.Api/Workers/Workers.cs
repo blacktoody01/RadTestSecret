@@ -55,10 +55,37 @@ public class CheckJobWorker(
             httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RadTestSecurity-Checagem/1.0");
             httpClient.DefaultRequestHeaders.Add("X-RadTestSecurity", "checagem-controlada");
 
+            // Bloco B (só com Fidelidade:Checks): cada controle roda por eixo (Anonimo/PerfilA/PerfilB).
+            ContextoExecucao? contexto = null;
+            var temCredencial = false;
+            if (Fidelidade.Ligado(scope.ServiceProvider.GetService<IConfiguration>(), Fidelidade.Checks))
+            {
+                var gate = scope.ServiceProvider.GetRequiredService<IAgressividadeGate>();
+                contexto = new ContextoExecucao(aRunId, alvo.Id,
+                    NivelAgressividadeConversao.DoPerfil(gate.PerfilPadrao(alvo.Ambiente)), scope.ServiceProvider);
+                temCredencial = ChecagemPorEixo.TemCredencial(alvo);
+            }
+
             var passou = 0; var falhou = 0; var aviso = 0;
             for (int i = 0; i < regras.Count; i++)
             {
                 var regra = regras[i];
+
+                if (contexto != null)
+                {
+                    var linhas = await ChecagemPorEixo.ExecutarAsync(regra, alvo, aRunId, contexto, temCredencial,
+                        ClienteDoEixo, aCt);
+                    foreach (var linha in linhas)
+                    {
+                        if (linha.Status == nameof(StatusControle.Passou)) passou++;
+                        else if (linha.Status == nameof(StatusControle.Falhou)) falhou++;
+                        else if (linha.Status == nameof(StatusControle.Aviso)) aviso++;
+                        await runRepo.SalvarResultadoControleEixoAsync(linha);
+                    }
+                    await runRepo.AtualizarProgressoCheckagemAsync(aRunId, (int)((i + 1) * 100.0 / regras.Count), "Rodando");
+                    continue;
+                }
+
                 var sw = Stopwatch.StartNew();
                 ResultadoCheck resultado;
 
@@ -108,6 +135,22 @@ public class CheckJobWorker(
             aLogger.LogError(ex, "Erro no CheckJobWorker RunId={RunId}", aRunId);
             await runRepo.AtualizarProgressoCheckagemAsync(aRunId, 0, "Erro");
         }
+    }
+
+    /// <summary>Bloco B: cliente com a identidade do eixo (sem cookie compartilhado entre eixos).</summary>
+    internal static HttpClient ClienteDoEixo(Models.SessaoAlvo aSessao)
+    {
+        var handler = new HttpClientHandler
+        {
+            UseCookies = false,
+            ServerCertificateCustomValidationCallback = (_, _, _, _) => true
+        };
+        ProxySaida.AplicarEm(handler);
+        var cliente = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+        cliente.DefaultRequestHeaders.UserAgent.ParseAdd("RadTestSecurity-Checagem/1.0");
+        cliente.DefaultRequestHeaders.Add("X-RadTestSecurity", "checagem-controlada");
+        SessaoHttp.Aplicar(cliente.DefaultRequestHeaders, aSessao);
+        return cliente;
     }
 }
 

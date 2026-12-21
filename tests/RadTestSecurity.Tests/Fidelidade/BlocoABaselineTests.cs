@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Services;
 using RadTestSecurity.Api.Workers;
+using SessaoAlvo = RadTestSecurity.Api.Models.SessaoAlvo;
 
 namespace RadTestSecurity.Tests.Fidelidade;
 
@@ -17,7 +18,8 @@ public class BlocoABaselineTests
         new(Options.Create(new HttpEgressOptions()), NullLogger<RadHttp>.Instance, aBaseline);
 
     private static async Task<RespostaRadHttp> GetAsync(RadHttp aHttp, string aUrl, int? aAlvoId = AlvoId) =>
-        await aHttp.EnviarAsync(aUrl, EscopoLocal, () => new HttpRequestMessage(HttpMethod.Get, aUrl), null,
+        await aHttp.EnviarAsync(aUrl, EscopoLocal, () => new HttpRequestMessage(HttpMethod.Get, aUrl),
+            ContextoSessao.Anonimo, SessaoAlvo.Anonima, null,
             CancellationToken.None, aAlvoId);
 
     private static string Texto(RespostaRadHttp r) => System.Text.Encoding.UTF8.GetString(r.Corpo);

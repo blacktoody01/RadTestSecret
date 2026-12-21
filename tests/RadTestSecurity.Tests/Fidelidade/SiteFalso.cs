@@ -16,9 +16,13 @@ public sealed class SiteFalso : IDisposable
     public int Requisicoes => Volatile.Read(ref _requisicoes);
     public List<string> Caminhos { get; } = [];
 
-    public SiteFalso(Func<HttpListenerRequest, (int Status, string Tipo, byte[] Corpo)> aResponder)
+    private readonly Func<HttpListenerRequest, IReadOnlyDictionary<string, string>>? _headers;
+
+    public SiteFalso(Func<HttpListenerRequest, (int Status, string Tipo, byte[] Corpo)> aResponder,
+        Func<HttpListenerRequest, IReadOnlyDictionary<string, string>>? aHeaders = null)
     {
         _responder = aResponder;
+        _headers = aHeaders;
         Base = $"http://localhost:{PortaLivre()}/";
         _listener.Prefixes.Add(Base);
         _listener.Start();
@@ -50,6 +54,8 @@ public sealed class SiteFalso : IDisposable
                 var (status, tipo, corpo) = _responder(ctx.Request);
                 ctx.Response.StatusCode = status;
                 ctx.Response.ContentType = tipo;
+                if (_headers != null)
+                    foreach (var (nome, valor) in _headers(ctx.Request)) ctx.Response.Headers[nome] = valor;
                 await ctx.Response.OutputStream.WriteAsync(corpo);
             }
             catch { ctx.Response.StatusCode = 500; }

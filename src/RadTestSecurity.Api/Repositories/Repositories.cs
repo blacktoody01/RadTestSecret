@@ -48,6 +48,8 @@ public interface IRunRepository
     Task AtualizarProgressoCheckagemAsync(int aId, int aProgresso, string aStatus);
     Task ConcluirCheckagemAsync(int aId, int aScore, string aStatus);
     Task<long> SalvarResultadoControleAsync(ResultadoControle aResultado);
+    /// <summary>Bloco B: grava com Eixo e NaoAplicavelMotivo (exige a migration 030). Só com Fidelidade:Checks.</summary>
+    Task<long> SalvarResultadoControleEixoAsync(ResultadoControle aResultado);
 
     Task<int> CriarDastAsync(RunDast aRun);
     Task<RunDast?> BuscarDastAsync(int aId);
@@ -415,6 +417,19 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
             OUTPUT INSERTED.Id
             VALUES (@RunCheckagemId, @ControleCodigo, @NomeControle, @Categoria,
                 @Status, @Detalhe, @Evidencia, @Recomendacao, @DuracaoMs, GETUTCDATE())
+            """, aResultado);
+    }
+
+    public async Task<long> SalvarResultadoControleEixoAsync(ResultadoControle aResultado)
+    {
+        using var conn = Conn();
+        return await conn.ExecuteScalarAsync<long>("""
+            INSERT INTO ResultadoControle
+                (RunCheckagemId, ControleCodigo, NomeControle, Categoria,
+                 Status, Detalhe, Evidencia, Recomendacao, DuracaoMs, ColetadoEm, Eixo, NaoAplicavelMotivo)
+            OUTPUT INSERTED.Id
+            VALUES (@RunCheckagemId, @ControleCodigo, @NomeControle, @Categoria,
+                @Status, @Detalhe, @Evidencia, @Recomendacao, @DuracaoMs, GETUTCDATE(), @Eixo, @NaoAplicavelMotivo)
             """, aResultado);
     }
 

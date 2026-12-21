@@ -8,6 +8,8 @@ using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Repositories;
 using RadTestSecurity.Api.Services;
 using RadTestSecurity.Api.Validacao;
+// Bloco B: Models.SessaoAlvo (novo, matriz de autenticação) convive com este; aqui é o antigo.
+using SessaoAlvo = RadTestSecurity.Api.Services.SessaoAlvo;
 
 namespace RadTestSecurity.Api.Workers;
 

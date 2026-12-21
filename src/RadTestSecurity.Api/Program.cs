@@ -247,6 +247,8 @@ builder.Services.AddSingleton<RadHttp>();
 // Fidelidade, bloco A: baseline de resposta (soft-404) por alvo. Só é consultado com Fidelidade:<Modulo> ligado.
 builder.Services.AddSingleton<BaselineResposta>();
 builder.Services.AddScoped<IRunBaselineRepository, RunBaselineRepository>();
+// Fidelidade, bloco B: login por perfil para a matriz de autenticação (ContextoExecucao).
+builder.Services.AddScoped<ILoginAlvoPerfis, LoginAlvoPerfis>();
 
 // Fase 9: nível de agressividade — adapta o PerfilVarredura já existente pra forma de gate.
 builder.Services.AddSingleton<IAgressividadeGate, AgressividadeGate>();
