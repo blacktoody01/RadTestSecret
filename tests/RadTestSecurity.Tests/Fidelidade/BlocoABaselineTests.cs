@@ -111,7 +111,7 @@ public class BlocoABaselineTests
             $"APP_NAME=portal\nAPP_BUILD={Guid.NewGuid()}\n"));
         var achados = new List<AchadoArquivo>();
 
-        await ArquivosWorker.VarrerSiteAsync(spa.Base, achados, CancellationToken.None, new BaselineResposta(), AlvoId, 99);
+        await ArquivosWorker.VarrerSiteAsync(spa.Base, achados, CancellationToken.None, new BaselineResposta(), AlvoId, new SeedRun(99));
 
         Assert.DoesNotContain(achados, a => a.RegraCodigo is "SITE-ENV" or "SITE-GIT" or "SITE-BACKUP" or "SITE-DUMP");
     }
@@ -129,7 +129,7 @@ public class BlocoABaselineTests
         var achados = new List<AchadoArquivo>();
         var registrados = new List<string>();
 
-        await ArquivosWorker.VarrerSiteAsync(lab.Base, achados, CancellationToken.None, new BaselineResposta(), AlvoId, 99,
+        await ArquivosWorker.VarrerSiteAsync(lab.Base, achados, CancellationToken.None, new BaselineResposta(), AlvoId, new SeedRun(99),
             (caminho, _) => { registrados.Add(caminho); return Task.CompletedTask; });
 
         var regras = achados.Select(a => a.RegraCodigo).ToHashSet();

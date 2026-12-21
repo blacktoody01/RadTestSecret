@@ -17,7 +17,16 @@ public class VarreduraWorker(
     ILogger<VarreduraWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
     private static readonly TimeSpan IntervaloConsulta = TimeSpan.FromSeconds(3);
-    private static readonly HashSet<string> StatusFinais = ["Concluido", "Erro", "Cancelado", "Abortado"];
+    // Incompleto (bloco E) só aparece com Fidelidade ligada: orçamento estourado no módulo.
+    private static readonly HashSet<string> StatusFinais = ["Concluido", "Erro", "Cancelado", "Abortado", "Incompleto"];
+
+    /// <summary>Status da etapa a partir do status final do módulo. Incompleto fica Incompleto (nunca Concluido).</summary>
+    internal static string StatusEtapa(string? aStatusModulo) => aStatusModulo switch
+    {
+        "Concluido" or "Abortado" => "Concluido",
+        "Incompleto" => "Incompleto",
+        _ => "Erro",
+    };
     public static readonly List<string> VetoresDast = ["SQLi", "XSS", "CSRF", "JWT", "IDOR", "BizLogic", "PathTraversal", "Misconfig"];
 
     protected override TipoJob Tipo => TipoJob.Varredura;
@@ -112,7 +121,7 @@ public class VarreduraWorker(
                         : await LerResultadoAsync(scope.ServiceProvider, repo, etapa.Tipo, runModulo, politica, mapaSeveridade);
                     if (soConfirmado) achados = ComConfianca(achados, Fidelidade.Ligado(aConfig, Fidelidade.Achados));
 
-                    etapa.Status = statusFinal is "Concluido" or "Abortado" ? "Concluido" : "Erro";
+                    etapa.Status = StatusEtapa(statusFinal);
                     etapa.Resumo = Cortar(resumo, 1000);
                     etapa.ConcluidoEm = DateTime.UtcNow;
                     resultados.Add(new ResultadoEtapa(etapa.Tipo, etapa.Status, etapa.Resumo, achados));
@@ -297,7 +306,10 @@ public class VarreduraWorker(
             case "Checkagem":
             {
                 var r = await runRepo.BuscarCheckagemAsync(aRunId);
-                if (r == null || r.Status != "Concluido") return ([], r?.Observacoes ?? "A checagem terminou com erro.");
+                if (r == null || r.Status != "Concluido")
+                    return ([], r is { Status: "Incompleto" }
+                        ? "Incompleto: " + r.Resultados.FirstOrDefault(x => x.Status == "Incompleto")?.Detalhe
+                        : r?.Observacoes ?? "A checagem terminou com erro.");
                 return (Normalizador.DeCheckagem(r, aMapaSeveridade, aPolitica),
                     $"Score {r.ScoreSeguranca?.ToString() ?? "—"} · {r.Resultados.Count(x => x.Status == "Falhou")} controle(s) falharam, {r.Resultados.Count(x => x.Status == "Aviso")} aviso(s).");
             }

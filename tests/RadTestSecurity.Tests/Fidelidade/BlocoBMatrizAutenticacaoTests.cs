@@ -69,7 +69,7 @@ public class BlocoBMatrizAutenticacaoTests
         var (ctx, _) = NovoContexto(NivelAgressividade.Completo);
 
         var linhas = await ChecagemPorEixo.ExecutarAsync(new ControleQuemSouEu(), AlvoDo(site), 42, ctx, true,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
 
         Assert.Equal(3, linhas.Count);
         Assert.Equal(["Anonimo", "PerfilA", "PerfilB"], linhas.Select(l => l.Eixo));
@@ -87,7 +87,7 @@ public class BlocoBMatrizAutenticacaoTests
         var (ctx, login) = NovoContexto(NivelAgressividade.Completo);
 
         var linhas = await ChecagemPorEixo.ExecutarAsync(new ControleQuemSouEu(), AlvoDo(site), 1, ctx, false,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
 
         var a = Assert.Single(linhas, l => l.Eixo == "PerfilA");
         Assert.Equal("NaoAplicavel", a.Status);
@@ -104,7 +104,7 @@ public class BlocoBMatrizAutenticacaoTests
         var (ctx, login) = NovoContexto(NivelAgressividade.Passivo);
 
         var linhas = await ChecagemPorEixo.ExecutarAsync(new ControleQuemSouEu(), AlvoDo(site), 1, ctx, true,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
 
         Assert.Equal("nível Passivo", Assert.Single(linhas, l => l.Eixo == "PerfilA").NaoAplicavelMotivo);
         Assert.Empty(login.Chamadas);
@@ -118,9 +118,9 @@ public class BlocoBMatrizAutenticacaoTests
         var alvo = AlvoDo(site);
 
         var primeiro = await ChecagemPorEixo.ExecutarAsync(new ControleQuemSouEu(), alvo, 1, ctx, true,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
         var segundo = await ChecagemPorEixo.ExecutarAsync(new ControleQuemSouEu(), alvo, 1, ctx, true,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
 
         var a1 = Assert.Single(primeiro, l => l.Eixo == "PerfilA");
         Assert.Equal("NaoAplicavel", a1.Status);
@@ -204,7 +204,7 @@ public class BlocoBMatrizAutenticacaoTests
         var (ctx, _) = NovoContexto(NivelAgressividade.Completo);
 
         var linhas = await ChecagemPorEixo.ExecutarAsync(new XContentTypeOptionsCheck(), AlvoDo(site), 7, ctx, true,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
 
         Assert.Equal(3, linhas.Count);
         Assert.Equal(3, linhas.Select(l => l.Eixo).Distinct().Count());
@@ -218,7 +218,7 @@ public class BlocoBMatrizAutenticacaoTests
         var (ctx, _) = NovoContexto(NivelAgressividade.Seguro);
 
         var linhas = await ChecagemPorEixo.ExecutarAsync(new ControleQuemSouEu(), AlvoDo(site), 7, ctx, true,
-            CheckJobWorker.ClienteDoEixo, CancellationToken.None);
+            ChecagemPorEixo.ClienteDoEixo, CancellationToken.None);
 
         Assert.Equal("Falhou", Assert.Single(linhas, l => l.Eixo == "Anonimo").Status);
         Assert.Equal("Passou", Assert.Single(linhas, l => l.Eixo == "PerfilA").Status);

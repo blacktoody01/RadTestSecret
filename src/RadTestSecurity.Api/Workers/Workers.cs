@@ -66,25 +66,22 @@ public class CheckJobWorker(
                 temCredencial = ChecagemPorEixo.TemCredencial(alvo);
             }
 
+            if (contexto != null)
+            {
+                // Bloco E: orçamento de requisições do módulo; estouro encerra o run como Incompleto.
+                var fid = await ChecagemPorEixo.ExecutarTodasAsync(regras, alvo, aRunId, contexto, temCredencial,
+                    new OrcamentoRun(scope.ServiceProvider.GetRequiredService<IConfiguration>()),
+                    runRepo.SalvarResultadoControleEixoAsync,
+                    p => runRepo.AtualizarProgressoCheckagemAsync(aRunId, p, "Rodando"), aCt);
+                var totalFid = fid.Passou + fid.Falhou + fid.Aviso;
+                await runRepo.ConcluirCheckagemAsync(aRunId, totalFid > 0 ? (int)(fid.Passou * 100.0 / totalFid) : 100, fid.Status);
+                return;
+            }
+
             var passou = 0; var falhou = 0; var aviso = 0;
             for (int i = 0; i < regras.Count; i++)
             {
                 var regra = regras[i];
-
-                if (contexto != null)
-                {
-                    var linhas = await ChecagemPorEixo.ExecutarAsync(regra, alvo, aRunId, contexto, temCredencial,
-                        ClienteDoEixo, aCt);
-                    foreach (var linha in linhas)
-                    {
-                        if (linha.Status == nameof(StatusControle.Passou)) passou++;
-                        else if (linha.Status == nameof(StatusControle.Falhou)) falhou++;
-                        else if (linha.Status == nameof(StatusControle.Aviso)) aviso++;
-                        await runRepo.SalvarResultadoControleEixoAsync(linha);
-                    }
-                    await runRepo.AtualizarProgressoCheckagemAsync(aRunId, (int)((i + 1) * 100.0 / regras.Count), "Rodando");
-                    continue;
-                }
 
                 var sw = Stopwatch.StartNew();
                 ResultadoCheck resultado;
@@ -137,21 +134,6 @@ public class CheckJobWorker(
         }
     }
 
-    /// <summary>Bloco B: cliente com a identidade do eixo (sem cookie compartilhado entre eixos).</summary>
-    internal static HttpClient ClienteDoEixo(Models.SessaoAlvo aSessao)
-    {
-        var handler = new HttpClientHandler
-        {
-            UseCookies = false,
-            ServerCertificateCustomValidationCallback = (_, _, _, _) => true
-        };
-        ProxySaida.AplicarEm(handler);
-        var cliente = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-        cliente.DefaultRequestHeaders.UserAgent.ParseAdd("RadTestSecurity-Checagem/1.0");
-        cliente.DefaultRequestHeaders.Add("X-RadTestSecurity", "checagem-controlada");
-        SessaoHttp.Aplicar(cliente.DefaultRequestHeaders, aSessao);
-        return cliente;
-    }
 }
 
 // ============================================================

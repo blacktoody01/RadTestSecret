@@ -46,6 +46,8 @@ public class ArquivosWorker(
         var caminhoZip = ArquivosService.CaminhoZip(aRunId);
 
         RunArquivos? run = null;
+        var achados = new List<AchadoArquivo>();
+        var verificados = 0;
         try
         {
             run = await repo.BuscarAsync(aRunId);
@@ -55,19 +57,18 @@ public class ArquivosWorker(
 
             await repo.AtualizarProgressoAsync(aRunId, 5, "Rodando");
 
-            var achados = new List<AchadoArquivo>();
-            var verificados = 0;
-
             if (run.VarrerSite)
             {
                 if (Fidelidade.Ligado(aConfig, Fidelidade.Arquivos))
                 {
                     // Bloco A: sonda de baseline por run + regra "só Real e com assinatura" (flag Fidelidade:Arquivos).
+                    // Bloco E: orçamento de requisições do módulo e semente do run (o próprio RunId).
                     var baseline = scope.ServiceProvider.GetRequiredService<BaselineResposta>();
                     var repoBaseline = scope.ServiceProvider.GetRequiredService<IRunBaselineRepository>();
-                    verificados += await VarrerSiteAsync(alvo.BaseRotas, achados, aCt, baseline, alvo.Id, aRunId,
+                    verificados += await VarrerSiteAsync(alvo.BaseRotas, achados, aCt, baseline, alvo.Id, new SeedRun(aRunId),
                         (caminho, r) => repoBaseline.RegistrarAsync(aRunId, caminho, r.Status,
-                            NormalizadorCorpo.Hash(r.Texto), r.Texto.Length, r.ContentType));
+                            NormalizadorCorpo.Hash(r.Texto), r.Texto.Length, r.ContentType),
+                        new OrcamentoRun(aConfig));
                 }
                 else
                 {
@@ -117,6 +118,21 @@ public class ArquivosWorker(
                 "Arquivos {Id} alvo {Alvo}: verificados={Ver} critical={C} high={H} medium={M} low={L}",
                 aRunId, alvo.Nome, verificados, run.Criticos, run.Altos, run.Medios, run.Baixos);
         }
+        catch (OrcamentoEsgotadoException ex) when (run != null)
+        {
+            // Bloco E.3: orçamento estourado encerra como Incompleto (com o que já achou), nunca Concluido.
+            aLogger.LogWarning("Arquivos {Id}: {Motivo}", aRunId, ex.Message);
+            var parciais = Consolidar(achados);
+            await repo.SalvarAchadosAsync(aRunId, parciais);
+            run.Status = "Incompleto";
+            run.TotalVerificados = verificados;
+            run.Criticos = parciais.Count(a => a.Severidade == "Critical");
+            run.Altos = parciais.Count(a => a.Severidade == "High");
+            run.Medios = parciais.Count(a => a.Severidade == "Medium");
+            run.Baixos = parciais.Count(a => a.Severidade == "Low");
+            run.ResumoNarrativa = $"Incompleto: {ex.Message}";
+            await repo.ConcluirAsync(run);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             aLogger.LogError(ex, "Erro no ArquivosWorker RunId={RunId}", aRunId);
@@ -162,8 +178,8 @@ public class ArquivosWorker(
     /// Nulo = comportamento anterior.
     /// </param>
     internal static async Task<int> VarrerSiteAsync(string aUrlBase, List<AchadoArquivo> aAchados, CancellationToken aCt,
-        BaselineResposta? aBaseline = null, int aAlvoId = 0, int aSeed = 0,
-        Func<string, RespostaSonda, Task>? aAoRegistrarBaseline = null)
+        BaselineResposta? aBaseline = null, int aAlvoId = 0, SeedRun? aSeed = null,
+        Func<string, RespostaSonda, Task>? aAoRegistrarBaseline = null, OrcamentoRun? aOrcamento = null)
     {
         using var handler = new HttpClientHandler
         {
@@ -171,12 +187,17 @@ public class ArquivosWorker(
             AllowAutoRedirect = false, // redirecionar para o login = não exposto
         };
         ProxySaida.AplicarEm(handler);
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        // Bloco E: com orçamento, cada requisição consome do saldo do módulo (estouro sobe como OrcamentoEsgotadoException).
+        HttpMessageHandler pipeline = aOrcamento != null ? new OrcamentoHandler(aOrcamento, Fidelidade.Arquivos, handler) : handler;
+        using var http = new HttpClient(pipeline) { Timeout = TimeSpan.FromSeconds(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RadTestSecurity-ArquivosSensiveis/1.0");
         http.DefaultRequestHeaders.Add("X-RadTestSecurity", "varredura-arquivos");
 
         var raiz = aUrlBase.TrimEnd('/') + "/";
-        var marca = Guid.NewGuid().ToString("N")[..12];
+        // Bloco E: com semente, os caminhos sondados saem do SeedRun (dois runs com a mesma semente sondam igual).
+        var marca = aSeed != null
+            ? aSeed.Proximo(0, int.MaxValue).ToString("x8") + aSeed.Proximo(0, 0x10000).ToString("x4")
+            : Guid.NewGuid().ToString("N")[..12];
 
         // Como o site responde a um caminho que não existe? (React devolve index.html com 200)
         var baseNormal = await BaixarAsync(http, $"{raiz}rts-{marca}.txt", 256 * 1024, aCt);
@@ -185,7 +206,7 @@ public class ArquivosWorker(
 
         if (aBaseline != null)
         {
-            var caminhoSonda = aBaseline.CaminhoSonda(aSeed);
+            var caminhoSonda = aBaseline.CaminhoSonda(aSeed?.Valor ?? 0);
             var respSonda = await BaixarAsync(http, raiz + caminhoSonda.TrimStart('/'), 256 * 1024, aCt);
             if (respSonda != null)
             {
