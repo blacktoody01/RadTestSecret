@@ -204,13 +204,16 @@ public static class VereditoService
                 if (nivel == null) continue; // Low/Info não entram no veredito
 
                 // Bloco C: achado de Crítico/Alto que não reproduziu não reprova — vira ressalva explícita.
+                // Provavel (DAST, Fuzzing: engine sem reprodução pelo RadTest) tem destino próprio: sempre
+                // ressalva, nunca reprovação, com texto que não o confunde com achado instável.
                 if (aSoConfirmadoReprova && achado.Bloqueia == null
                     && achado.Severidade is "Critical" or "High" && !Confirmado(achado))
                 {
-                    motivos.Add(new Motivo(achado.Etapa, achado.Chave, $"{achado.Titulo} (suspeita, não reproduziu)",
+                    var motivo = achado.Confianca == "Provavel" ? ProvavelNaoReproduzido : SuspeitaNaoReproduziu;
+                    motivos.Add(new Motivo(achado.Etapa, achado.Chave, $"{achado.Titulo} ({motivo})",
                         achado.Severidade, "Ressalva",
                         Novo: aChavesUltimaAprovada != null && !aChavesUltimaAprovada.Contains($"{achado.Etapa}|{achado.Chave}"),
-                        Justificativa: SuspeitaNaoReproduziu));
+                        Justificativa: motivo));
                     continue;
                 }
 
@@ -234,6 +237,7 @@ public static class VereditoService
     }
 
     public const string SuspeitaNaoReproduziu = "suspeita, não reproduziu";
+    public const string ProvavelNaoReproduzido = "provável (DAST/Fuzzing), não reproduzido";
 
     private static bool Confirmado(AchadoEtapa aAchado) => aAchado.Confianca == "Confirmado";
 

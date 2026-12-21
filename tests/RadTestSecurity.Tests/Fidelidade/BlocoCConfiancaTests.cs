@@ -117,6 +117,42 @@ public class BlocoCConfiancaTests
         Assert.Equal(3, r.Ressalvas);
     }
 
+    [Theory]
+    [InlineData("Critical")]
+    [InlineData("High")]
+    [InlineData("Medium")]
+    public void Provavel_vira_ressalva_e_nunca_reprova(string aSeveridade)
+    {
+        var r = Avaliar(true, Etapa("Dast",
+            new AchadoEtapa("Dast", "SQLi|/x", "SQL Injection (ZAP)", aSeveridade, Confianca: "Provavel")));
+
+        Assert.Equal("Ressalvas", r.Veredito);
+        var m = Assert.Single(r.Motivos);
+        Assert.Equal("Ressalva", m.Nivel);
+        if (aSeveridade != "Medium")
+            Assert.Equal("provável (DAST/Fuzzing), não reproduzido", m.Justificativa);
+    }
+
+    [Fact]
+    public void Provavel_do_fuzzing_tem_texto_proprio_e_Suspeita_mantem_o_dela()
+    {
+        var r = Avaliar(true,
+            Etapa("Validacao", new AchadoEtapa("Validacao", "Fuzzing|POST /a", "Fuzzing", "High", Confianca: "Provavel")),
+            Etapa("Arquivos", new AchadoEtapa("Arquivos", "SITE-ENV|/.env", ".env", "Critical", Confianca: "Suspeita")));
+
+        Assert.Equal("Ressalvas", r.Veredito);
+        Assert.Contains(r.Motivos, m => m.Justificativa == VereditoService.ProvavelNaoReproduzido);
+        Assert.Contains(r.Motivos, m => m.Justificativa == VereditoService.SuspeitaNaoReproduziu);
+    }
+
+    [Fact]
+    public void Sem_a_flag_Provavel_alto_continua_reprovando_como_antes()
+    {
+        var r = Avaliar(false, Etapa("Validacao",
+            new AchadoEtapa("Validacao", "Fuzzing|POST /a", "Fuzzing", "High", Confianca: "Provavel")));
+        Assert.Equal("Reprovado", r.Veredito);
+    }
+
     [Fact]
     public void ComConfianca_preenche_100_por_cento_com_a_confianca_do_classificador()
     {

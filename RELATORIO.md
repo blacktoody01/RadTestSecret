@@ -215,6 +215,18 @@ métrica do run, não achado instável. A confiança de cada achado vem do módu
 quando ele informa; senão, da que o `AchadoClassificador` já gravava (só
 `Confirmado` conta; `Provavel`/`Heuristico` viram suspeita).
 
+**Destino do `Provavel` (decidido em 21/12/2026):** fica `Provavel` e entra como
+**ressalva, nunca reprovação**, com a justificativa própria
+"provável (DAST/Fuzzing), não reproduzido" (`VereditoService.ProvavelNaoReproduzido`),
+separada da "suspeita, não reproduziu" do achado instável. Escolhi esse caminho
+porque `Provavel` vem de DAST e Fuzzing, cuja reprodução é da engine (ZAP/fuzzer) e
+não de uma sonda que o RadTest repita; mandá-lo ao `ConfirmadorAchado` exigiria
+reexecutar o ataque, o que muda carga e escopo. Só vale com `Fidelidade:Veredito`
+ligado; desligado, nada muda (Provavel alto continua reprovando como antes).
+Testes: `Provavel_vira_ressalva_e_nunca_reprova` (Critical/High/Medium),
+`Provavel_do_fuzzing_tem_texto_proprio_e_Suspeita_mantem_o_dela`,
+`Sem_a_flag_Provavel_alto_continua_reprovando_como_antes`.
+
 ## Bloco D — controle negativo obrigatório
 **Regra de gravação feita; controles por módulo pendentes.**
 `AchadoService.RegistrarAsync` (com `Achados`) exige Prova, Controle e Baseline
