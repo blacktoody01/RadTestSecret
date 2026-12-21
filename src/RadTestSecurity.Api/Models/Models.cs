@@ -386,6 +386,14 @@ public class AchadoArquivo
     public string? PorQue { get; set; }
     public string? ComoCorrigir { get; set; }
     public DateTime ColetadoEm { get; set; }
+
+    // Fidelidade D.3 (migration 035, só com Fidelidade:Arquivos): confiança decidida no módulo e as
+    // três evidências já mascaradas. Nulos com a flag desligada.
+    public string? Confianca { get; set; }
+    public string? MotivoConfianca { get; set; }
+    public string? EvidenciaBaseline { get; set; }
+    public string? EvidenciaControle { get; set; }
+    public string? EvidenciaProva { get; set; }
 }
 
 public class PoliticaVarredura

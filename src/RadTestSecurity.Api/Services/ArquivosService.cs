@@ -1,3 +1,5 @@
+using System.Text;
+using RadTestSecurity.Api.Arquivos;
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Repositories;
 
@@ -177,4 +179,93 @@ public class ArquivosService(
             aRun.Achados.Select(a => new Dtos.AchadoArquivoDto(
                 a.Id, a.Frente, a.RegraCodigo, a.Titulo, a.Local, a.Severidade,
                 a.Evidencia, a.PorQue, a.ComoCorrigir)).ToList());
+}
+
+/// <summary>
+/// Fidelidade D.3 (só com Fidelidade:Arquivos): decide o destino de cada sonda do site e monta
+/// as três evidências que todo achado do módulo precisa ter — Baseline (caminho aleatório do run),
+/// Controle (mesma sonda no caminho inexistente) e Prova (o arquivo achado).
+/// Regras, nesta ordem:
+/// (1) Soft404 → sem achado, só a linha NaoAplicavel no resultado do módulo;
+/// (2) assinatura não confere → Suspeita ("assinatura de conteúdo não confere");
+/// (3) Content-Type igual ao do fallback → Suspeita ("mesmo content-type do fallback");
+/// (4) o que sobra (Real e com assinatura) vai ao ConfirmadorAchado: reproduziu duas vezes → Confirmado.
+/// </summary>
+public static class DecisaoArquivos
+{
+    public const string MotivoAssinatura = "assinatura de conteúdo não confere";
+    public const string MotivoMesmoTipo = "mesmo content-type do fallback";
+    public const string MotivoSemBaseline = "sem baseline do run";
+    public const string MotivoNaoReproduziu = "não reproduziu";
+    public const string RegraNaoAplicavel = "SITE-NAOAPLICAVEL";
+
+    /// <summary>Teto de bytes lidos por sonda neste módulo (D.3).</summary>
+    public const int MaxBytesSonda = 4 * 1024 * 1024;
+    /// <summary>A assinatura de zip olha só os primeiros bytes.</summary>
+    public const int BytesAssinaturaZip = 4;
+    /// <summary>Quantos bytes do corpo vão na evidência de prova (mascarados).</summary>
+    public const int BytesProva = 64;
+
+    public enum Destino { NaoAplicavel, Suspeita, Confirmar }
+
+    public sealed record Decisao(Destino Destino, string? Motivo);
+
+    /// <param name="aStatusFallback">Status da resposta do caminho inexistente (o baseline do run).</param>
+    /// <param name="aTipoFallback">Content-Type dessa resposta.</param>
+    public static Decisao Decidir(ClassificacaoResposta aClasse, string aTipoAssinatura, byte[] aCorpo, string aTexto,
+        string? aContentType, int aStatusFallback, string? aTipoFallback)
+    {
+        if (aClasse == ClassificacaoResposta.Soft404) return new(Destino.NaoAplicavel, null);
+
+        var corpo = aTipoAssinatura == "zip" ? aCorpo[..Math.Min(BytesAssinaturaZip, aCorpo.Length)] : aCorpo;
+        if (!AssinaturaConteudo.Confere(aTipoAssinatura, corpo, aTexto)) return new(Destino.Suspeita, MotivoAssinatura);
+
+        // "Fallback" só existe quando o caminho inexistente responde 2xx (SPA, página padrão).
+        if (aStatusFallback is >= 200 and < 300
+            && string.Equals(aContentType, aTipoFallback, StringComparison.OrdinalIgnoreCase))
+            return new(Destino.Suspeita, MotivoMesmoTipo);
+
+        if (aClasse != ClassificacaoResposta.Real) return new(Destino.Suspeita, MotivoSemBaseline);
+        return new(Destino.Confirmar, null);
+    }
+
+    public static string EvidenciaBaseline(string aUrl, RespostaSonda? aResposta) =>
+        aResposta == null
+            ? $"GET {aUrl} → sem resposta"
+            : $"GET {aUrl} → status={aResposta.Status} hash={NormalizadorCorpo.Hash(aResposta.Texto)} content-type={aResposta.ContentType ?? "-"}";
+
+    public static string EvidenciaControle(ControleArquivo aControle) =>
+        $"{aControle.Requisicao} → {aControle.Resposta} ({aControle.Motivo})";
+
+    public static string EvidenciaProva(string aUrl, IEnumerable<string> aCabecalhos, RespostaSonda aResposta)
+    {
+        var sb = new StringBuilder($"GET {aUrl}");
+        foreach (var cabecalho in aCabecalhos) sb.Append('\n').Append(cabecalho);
+        sb.Append($"\n→ status={aResposta.Status} content-type={aResposta.ContentType ?? "-"} bytes={aResposta.Corpo.Length}\n");
+        foreach (var b in aResposta.Corpo.AsSpan(0, Math.Min(BytesProva, aResposta.Corpo.Length)))
+            sb.Append(b is >= 0x20 and < 0x7F || b is (byte)'\n' ? (char)b : '.');
+        return sb.ToString();
+    }
+
+    /// <summary>As três evidências, mascaradas, com o papel de cada uma.</summary>
+    public static IReadOnlyList<EvidenciaPapel> Evidencias(string aBaseline, string aControle, string aProva) =>
+    [
+        new(PapelEvidencia.Baseline, SecretMasker.Mascarar(aBaseline)),
+        new(PapelEvidencia.Controle, SecretMasker.Mascarar(aControle)),
+        new(PapelEvidencia.Prova, SecretMasker.Mascarar(aProva)),
+    ];
+
+    /// <summary>Evidências gravadas no AchadoArquivo → lista com papel (nulo quando o achado não passou pelo D.3).</summary>
+    public static IReadOnlyList<EvidenciaPapel>? EvidenciasDe(AchadoArquivo aAchado) =>
+        aAchado is { EvidenciaBaseline: { } b, EvidenciaControle: { } c, EvidenciaProva: { } p }
+            ? Evidencias(b, c, p)
+            : null;
+
+    /// <summary>Tem as três (Baseline, Controle, Prova) com conteúdo.</summary>
+    public static bool TemTres(IReadOnlyList<EvidenciaPapel>? aEvidencias) =>
+        aEvidencias != null && PapelEvidencia.Obrigatorios.All(p =>
+            aEvidencias.Any(e => e.Papel == p && !string.IsNullOrWhiteSpace(e.Conteudo)));
+
+    public static string Conteudo(IReadOnlyList<EvidenciaPapel> aEvidencias, string aPapel) =>
+        aEvidencias.First(e => e.Papel == aPapel).Conteudo;
 }

@@ -190,8 +190,8 @@ public class ArquivosWorker(
         // Bloco E: com orçamento, cada requisição consome do saldo do módulo (estouro sobe como OrcamentoEsgotadoException).
         HttpMessageHandler pipeline = aOrcamento != null ? new OrcamentoHandler(aOrcamento, Fidelidade.Arquivos, handler) : handler;
         using var http = new HttpClient(pipeline) { Timeout = TimeSpan.FromSeconds(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("RadTestSecurity-ArquivosSensiveis/1.0");
-        http.DefaultRequestHeaders.Add("X-RadTestSecurity", "varredura-arquivos");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentSite);
+        http.DefaultRequestHeaders.Add("X-RadTestSecurity", MarcaSite);
 
         var raiz = aUrlBase.TrimEnd('/') + "/";
         // Bloco E: com semente, os caminhos sondados saem do SeedRun (dois runs com a mesma semente sondam igual).
@@ -200,9 +200,19 @@ public class ArquivosWorker(
             : Guid.NewGuid().ToString("N")[..12];
 
         // Como o site responde a um caminho que não existe? (React devolve index.html com 200)
-        var baseNormal = await BaixarAsync(http, $"{raiz}rts-{marca}.txt", 256 * 1024, aCt);
-        var basePonto = await BaixarAsync(http, $"{raiz}.rts-{marca}", 256 * 1024, aCt);
-        var basePasta = await BaixarAsync(http, $"{raiz}rts-{marca}/", 256 * 1024, aCt);
+        var urlNormal = $"{raiz}rts-{marca}.txt";
+        var urlPonto = $"{raiz}.rts-{marca}";
+        var urlPasta = $"{raiz}rts-{marca}/";
+        var baseNormal = await BaixarAsync(http, urlNormal, 256 * 1024, aCt);
+        var basePonto = await BaixarAsync(http, urlPonto, 256 * 1024, aCt);
+        var basePasta = await BaixarAsync(http, urlPasta, 256 * 1024, aCt);
+
+        // Fidelidade D.3: com o baseline do run (flag Fidelidade:Arquivos), cada sonda leva três evidências.
+        var d3 = aBaseline != null;
+        var naoAplicavel = new List<string>();
+        ControleArquivo? controle = null;
+        var statusFallback = 0;
+        string? tipoFallback = null;
 
         if (aBaseline != null)
         {
@@ -211,6 +221,10 @@ public class ArquivosWorker(
             if (respSonda != null)
             {
                 aBaseline.Registrar(aAlvoId, respSonda.Status, respSonda.Texto, respSonda.ContentType);
+                controle = new ControleNegativoArquivos().Montar(caminhoSonda, respSonda.Status,
+                    NormalizadorCorpo.Hash(respSonda.Texto), respSonda.ContentType);
+                statusFallback = respSonda.Status;
+                tipoFallback = respSonda.ContentType;
                 if (aAoRegistrarBaseline != null) await aAoRegistrarBaseline(caminhoSonda, respSonda);
             }
         }
@@ -220,13 +234,21 @@ public class ArquivosWorker(
         {
             aCt.ThrowIfCancellationRequested();
             var url = raiz + sonda.Caminho.TrimStart('/');
-            var resp = await BaixarAsync(http, url, 256 * 1024, aCt);
+            var resp = await BaixarAsync(http, url, d3 ? DecisaoArquivos.MaxBytesSonda : 256 * 1024, aCt);
             verificados++;
             if (resp == null) continue;
 
-            var baseline = sonda.Caminho.EndsWith('/') ? basePasta
-                : sonda.Caminho.Split('/').Any(p => p.StartsWith('.')) ? basePonto
-                : baseNormal;
+            var (baseline, urlBaseline) = sonda.Caminho.EndsWith('/') ? (basePasta, urlPasta)
+                : sonda.Caminho.Split('/').Any(p => p.StartsWith('.')) ? (basePonto, urlPonto)
+                : (baseNormal, urlNormal);
+
+            if (d3)
+            {
+                var achadoD3 = await AvaliarD3Async(http, sonda, url, resp, baseline, urlBaseline,
+                    aBaseline!, aAlvoId, controle, statusFallback, tipoFallback, naoAplicavel, aCt);
+                if (achadoD3 != null) aAchados.Add(achadoD3);
+                continue;
+            }
 
             if (!SondasSite.EstaExposto(sonda, resp, baseline)) continue;
 
@@ -249,6 +271,19 @@ public class ArquivosWorker(
                 ComoCorrigir = sonda.ComoCorrigir,
             });
         }
+
+        if (naoAplicavel.Count > 0)
+            aAchados.Add(new AchadoArquivo
+            {
+                Frente = "Site",
+                RegraCodigo = DecisaoArquivos.RegraNaoAplicavel,
+                Titulo = $"NaoAplicavel: {naoAplicavel.Count} sonda(s) responderam o fallback do site (soft-404), sem achado",
+                Local = raiz,
+                Severidade = "Info",
+                Evidencia = Mascara.Truncar(string.Join(", ", naoAplicavel), 1000),
+                PorQue = "O site devolve a mesma página para qualquer caminho: um 200 nesses caminhos não prova que o arquivo existe.",
+                ComoCorrigir = "Nada a corrigir: registro de que a sonda não se aplica a este alvo.",
+            });
 
         // JavaScript publicado: segredos e source maps
         var home = await BaixarAsync(http, raiz, 512 * 1024, aCt);
@@ -297,18 +332,86 @@ public class ArquivosWorker(
         return verificados;
     }
 
+    private const string UserAgentSite = "RadTestSecurity-ArquivosSensiveis/1.0";
+    private const string MarcaSite = "varredura-arquivos";
+
+    /// <summary>
+    /// Fidelidade D.3: decide a sonda pelas regras de DecisaoArquivos e, quando vira achado,
+    /// leva as três evidências (Baseline, Controle, Prova). Devolve nulo quando não há achado.
+    /// </summary>
+    private static async Task<AchadoArquivo?> AvaliarD3Async(HttpClient aHttp, Sonda aSonda, string aUrl,
+        RespostaSonda aResp, RespostaSonda? aBaselineMarca, string aUrlBaselineMarca,
+        BaselineResposta aBaseline, int aAlvoId, ControleArquivo? aControle, int aStatusFallback, string? aTipoFallback,
+        List<string> aNaoAplicavel, CancellationToken aCt)
+    {
+        if (!aResp.Ok) return null;
+
+        var classe = aBaseline.Classificar(aAlvoId, aResp.Status, aResp.Texto, aResp.ContentType);
+        var tipo = TipoAssinatura(aSonda);
+
+        // Sonda sem assinatura conhecida: a validação de conteúdo da própria sonda continua sendo a porta.
+        if (classe != ClassificacaoResposta.Soft404 && tipo.Length == 0 && !SondasSite.EstaExposto(aSonda, aResp, aBaselineMarca))
+            return null;
+
+        var decisao = DecisaoArquivos.Decidir(classe, tipo, aResp.Corpo, aResp.Texto, aResp.ContentType, aStatusFallback, aTipoFallback);
+        if (decisao.Destino == DecisaoArquivos.Destino.NaoAplicavel)
+        {
+            aNaoAplicavel.Add(aSonda.Caminho);
+            return null;
+        }
+
+        var confianca = RegraEvidencia.Suspeita;
+        var motivo = decisao.Motivo;
+        if (decisao.Destino == DecisaoArquivos.Destino.Confirmar)
+        {
+            var confirmacao = await ConfirmadorAchado.ConfirmarAsync(async ct =>
+            {
+                var r = await BaixarAsync(aHttp, aUrl, DecisaoArquivos.MaxBytesSonda, ct);
+                return (r?.Status ?? 0, r?.Texto ?? "");
+            }, aCt);
+            (confianca, motivo) = confirmacao.Confirmado
+                ? (RegraEvidencia.Confirmado, (string?)null)
+                : (RegraEvidencia.Suspeita, DecisaoArquivos.MotivoNaoReproduziu);
+        }
+
+        var evidencias = DecisaoArquivos.Evidencias(
+            DecisaoArquivos.EvidenciaBaseline(aUrlBaselineMarca, aBaselineMarca),
+            aControle != null ? DecisaoArquivos.EvidenciaControle(aControle) : "",
+            DecisaoArquivos.EvidenciaProva(aUrl, [$"User-Agent: {UserAgentSite}", $"X-RadTestSecurity: {MarcaSite}"], aResp));
+
+        List<AchadoArquivo> segredos = aResp.PareceHtml ? [] : RegrasConteudo.Analisar(aSonda.Caminho.TrimStart('/'), aResp.Texto, "Site", aUrl);
+        return new AchadoArquivo
+        {
+            Frente = "Site",
+            RegraCodigo = aSonda.Codigo,
+            Titulo = motivo == null ? aSonda.Titulo : $"{aSonda.Titulo} (suspeita: {motivo})",
+            Local = aUrl,
+            Severidade = segredos.Any(s => s.Severidade is "Critical" or "High") ? "Critical" : aSonda.Severidade,
+            Evidencia = SondasSite.Evidencia(aSonda, aResp, segredos),
+            PorQue = aSonda.PorQue,
+            ComoCorrigir = aSonda.ComoCorrigir,
+            Confianca = confianca,
+            MotivoConfianca = motivo,
+            EvidenciaBaseline = DecisaoArquivos.Conteudo(evidencias, PapelEvidencia.Baseline),
+            EvidenciaControle = DecisaoArquivos.Conteudo(evidencias, PapelEvidencia.Controle),
+            EvidenciaProva = DecisaoArquivos.Conteudo(evidencias, PapelEvidencia.Prova),
+        };
+    }
+
     private static async Task<RespostaSonda?> BaixarAsync(HttpClient aHttp, string aUrl, int aMaxBytes, CancellationToken aCt)
     {
         try
         {
             using var resp = await aHttp.GetAsync(aUrl, HttpCompletionOption.ResponseHeadersRead, aCt);
             await using var stream = await resp.Content.ReadAsStreamAsync(aCt);
-            var buffer = new byte[aMaxBytes];
-            var lidos = 0;
+            // Lê até o teto sem reservar o teto inteiro (o D.3 sobe o teto das sondas para 4 MB).
+            using var corpo = new MemoryStream();
+            var buffer = new byte[81920];
             int n;
-            while (lidos < aMaxBytes && (n = await stream.ReadAsync(buffer.AsMemory(lidos, aMaxBytes - lidos), aCt)) > 0)
-                lidos += n;
-            return new RespostaSonda((int)resp.StatusCode, resp.Content.Headers.ContentType?.MediaType, buffer[..lidos]);
+            while (corpo.Length < aMaxBytes
+                   && (n = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, aMaxBytes - corpo.Length)), aCt)) > 0)
+                corpo.Write(buffer, 0, n);
+            return new RespostaSonda((int)resp.StatusCode, resp.Content.Headers.ContentType?.MediaType, corpo.ToArray());
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !aCt.IsCancellationRequested)
         {

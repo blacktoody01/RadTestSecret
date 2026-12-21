@@ -1020,6 +1020,20 @@ public class ArquivosRepository(IConfiguration aConfiguration) : IArquivosReposi
         foreach (var achado in aAchados)
         {
             achado.RunArquivosId = aRunId;
+            // Fidelidade D.3: só o achado que veio com confiança/evidência usa as colunas da migration 035.
+            if (achado.Confianca != null || achado.EvidenciaProva != null)
+            {
+                await conn.ExecuteAsync("""
+                    INSERT INTO AchadoArquivo
+                        (RunArquivosId, Frente, RegraCodigo, Titulo, Local, Severidade,
+                         Evidencia, PorQue, ComoCorrigir, ColetadoEm,
+                         Confianca, MotivoConfianca, EvidenciaBaseline, EvidenciaControle, EvidenciaProva)
+                    VALUES (@RunArquivosId, @Frente, @RegraCodigo, @Titulo, @Local, @Severidade,
+                         @Evidencia, @PorQue, @ComoCorrigir, GETUTCDATE(),
+                         @Confianca, @MotivoConfianca, @EvidenciaBaseline, @EvidenciaControle, @EvidenciaProva)
+                    """, achado, tx);
+                continue;
+            }
             await conn.ExecuteAsync("""
                 INSERT INTO AchadoArquivo
                     (RunArquivosId, Frente, RegraCodigo, Titulo, Local, Severidade,

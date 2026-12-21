@@ -383,3 +383,61 @@ de teste foi parada depois, e a API local do usuário **não** foi religada.
 
 Critério para ligar `Achados`: `grep -rn 'Papel = "Controle"' src/` precisa
 aparecer em todos os módulos que emitem achado. Hoje não aparece em nenhum.
+
+## D.3 — Arquivos com três evidências (21/12/2026)
+**Feito, atrás de `Fidelidade:Arquivos`** (desligado por padrão). Com a flag ligada, cada sonda
+do site passa pelas regras, nesta ordem (`DecisaoArquivos`, em `Services/ArquivosService.cs`):
+1. `Classificacao == Soft404` → sem achado; só uma linha `SITE-NAOAPLICAVEL` (Info) no resultado do módulo, com os caminhos.
+2. `AssinaturaConteudo.Confere(...) == false` → `Suspeita`, motivo "assinatura de conteúdo não confere".
+3. Content-Type da prova igual ao do fallback → `Suspeita`, motivo "mesmo content-type do fallback".
+4. O resto (Real e com assinatura) vai ao `ConfirmadorAchado`: reproduziu duas vezes → `Confirmado`; não reproduziu → `Suspeita` ("não reproduziu").
+
+Toda linha que vira achado leva as três evidências, já mascaradas: **Baseline** (o caminho
+aleatório `rts-<marca>` do run, com status, hash normalizado e Content-Type), **Controle**
+(`ControleNegativoArquivos.Montar` com o caminho inexistente `radtest-nao-existe-<seed>`) e
+**Prova** (URL, cabeçalhos da requisição e os 64 primeiros bytes do corpo). O teto de bytes das
+sondas sobe para 4 MB, e a assinatura de zip lê só os 4 primeiros bytes.
+`AchadoService.RegistrarComEvidenciasAsync` mascara as três evidências e grava achado, Baseline,
+Controle, Prova e a marca SemControle (quando Suspeita) num `TransactionScope` só. Se qualquer
+INSERT falha, nada fica gravado.
+
+**Testes** (`BlocoD3ArquivosTests`, 15):
+- SPA com index para tudo: zero achados e a linha NaoAplicavel.
+- SPA com .env real: Confirmado, três evidências, Baseline ≠ Controle.
+- .env HTML com A=B: Suspeita por assinatura.
+- .zip respondendo HTML: Suspeita, `EhZip` falso.
+- Mesmo content-type do fallback: Suspeita.
+- Não reproduziu: Suspeita.
+- Lab com .env, .git/HEAD, backup.zip e dump.sql plantados: os quatro Confirmado.
+- Mesmo achado duas vezes: uma linha, Ocorrencias=2.
+- Falha forçada na 3ª evidência: nada gravado.
+- Flag desligada: caminho antigo.
+- O veredito respeita a Suspeita do módulo.
+
+`BlocoD3ArquivosSqlTests` repete Ocorrencias=2, papéis, SemControle e rollback contra SQL Server de verdade. Só roda com `RADTEST_SQL_INTEGRACAO`; rodado no banco CI, passou. Também passou a prova inversa: com um banco inexistente, falha.
+
+**Aceite:**
+- `grep -c "PapelEvidencia" src/RadTestSecurity.Api/Services/ArquivosService.cs` → **4**.
+- SPA: sem .env/.git/backup.
+- Lab: arquivos plantados reportados como Confirmado.
+
+### Divergências do D.3
+1. **Onde mora a lógica.** O módulo Arquivos roda em `Workers/ArquivosWorker.cs`; `ArquivosService.cs` só inicia e lista runs. A decisão e a montagem das evidências (`DecisaoArquivos`) ficaram em `ArquivosService.cs`, por isso o grep do aceite bate ali; o worker só chama.
+2. **Gravação pelo VarreduraWorker, não pelo worker do módulo.**
+   - `Achado.PrimeiroRunId` e `Achado.UltimoRunId` são FK de `RunVarredura`. O worker de Arquivos só conhece o Id do `RunArquivos`.
+   - Gravar dali quebraria a FK e o `MarcarAusentesComoCorrigidos`, que compara run ids, e contaria Ocorrencias duas vezes por varredura.
+   - Por isso o módulo guarda confiança, motivo e as três evidências (mascaradas) no `AchadoArquivo` (migration **035**, colunas novas, INSERT novo só quando há evidência).
+   - Depois, `Normalizador.DeArquivos` as leva ao `AchadoEtapa`, e o `AchadoService.RegistrarAsync` encaminha ao `RegistrarComEvidenciasAsync` quando a flag está ligada e as três existem. Esse é o "a assinatura antiga delega para ele".
+   - Run avulso de Arquivos (fora de varredura) continua sem gravar em `Achado`, como antes.
+3. **Nomes que não existem no código:**
+   - `AchadoNovo` foi criado (record).
+   - `InserirAsync` virou o `UpsertAsync` existente (MERGE, `Ocorrencias + 1`).
+   - `MarcarSemControleAsync` virou `AtualizarSituacaoAsync(id, "SemControle")`; com Confirmado, ele limpa uma marca antiga.
+   - `Confianca.Suspeita` virou `RegraEvidencia.Suspeita`.
+4. **Transação:** `TransactionScope` (async flow, ReadCommitted) em volta das chamadas do repositório. As conexões abrem uma depois da outra, sem promover a transação distribuída; isso foi conferido no banco.
+5. **Regra 3 só com fallback 2xx.** Se o caminho inexistente responde 404, não há "fallback", e o Content-Type igual (ex.: o 404 em text/html e o elmah em text/html) não rebaixa. Sem isso, o lab perderia achados legítimos.
+6. **Sondas sem assinatura conhecida** (appsettings, web.config, elmah, listagem...): a validação de conteúdo da própria sonda (`EstaExposto`) continua sendo a porta, antes das regras 3 e 4. Com assinatura (env, githead, zip, sql), as regras 1 a 4 decidem sozinhas, sem o filtro antigo de HTML.
+7. **Classificação `SemBaseline`** (a sonda do caminho inexistente falhou) → `Suspeita`, motivo "sem baseline do run".
+8. **Suspeita no título:** o título do achado ganha "(suspeita: <motivo>)", e o veredito (com `Veredito` ligado) trata como ressalva. Com `Achados` ligado, o `ComConfianca` não promove a Confirmado o que o módulo decidiu como Suspeita.
+9. **Critério de ligar `Achados`:** o código usa a constante `PapelEvidencia.Controle`, não o literal. Use `grep -rn "PapelEvidencia.Controle" src/`; hoje cobre o módulo Arquivos.
+10. Os contadores do `RunArquivos` (críticos, altos...) e a narrativa do módulo contam a severidade, inclusive de Suspeita. O veredito da varredura é o que separa por confiança.

@@ -50,6 +50,7 @@ Execute na ordem, no SQL Server (`sqlcmd -f 65001` para manter acentos):
 29. `database/032_papel_evidencia.sql` (fidelidade D — papel da evidência)
 30. `database/033_status_incompleto.sql` (fidelidade E — status Incompleto dos runs)
 31. `database/034_conector_nome_unico.sql` (índice único em `Conector.Nome`)
+32. `database/035_arquivos_evidencias.sql` (fidelidade D.3 — evidências do módulo Arquivos)
 
 As flags `Fidelidade:*` do `appsettings.json` vêm desligadas: sem elas os módulos rodam como antes (ver `RELATORIO.md`).
 

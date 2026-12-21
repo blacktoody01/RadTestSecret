@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Transactions;
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Repositories;
 using RadTestSecurity.Api.Varredura;
@@ -65,9 +66,18 @@ public static class AchadoClassificador
     }
 }
 
+/// <summary>Fidelidade D.3: achado novo de um módulo, pronto para gravar com as três evidências.</summary>
+public sealed record AchadoNovo(int AlvoId, int RunId, string Etapa, string Chave, string Titulo, string Severidade, string Confianca);
+
 public interface IAchadoService
 {
     Task RegistrarAsync(int aAlvoId, int aRunId, IEnumerable<AchadoEtapa> aAchados);
+    /// <summary>
+    /// Fidelidade D.3: grava o achado e as três evidências (Baseline, Controle, Prova) numa transação só.
+    /// Falhou qualquer uma das três → nada é gravado (nem o achado). Devolve o Id do achado.
+    /// </summary>
+    Task<int> RegistrarComEvidenciasAsync(AchadoNovo aAchado, string aEvidenciaBaseline, string aEvidenciaControle,
+        string aEvidenciaProva, CancellationToken aCt);
     Task<int> FecharAusentesAsync(int aAlvoId, IReadOnlyCollection<string> aEtapas, int aRunId);
     Task<List<Achado>> ListarAsync(int aAlvoId, string? aStatus, string? aSeveridade);
     Task<Dictionary<string, int>> ResumoAsync(int aAlvoId);
@@ -85,9 +95,24 @@ public class AchadoService(
     {
         // Bloco D (Fidelidade:Achados): exige Prova, Controle e Baseline; sem os três → Suspeita + SemControle.
         var exigirEvidencia = Fidelidade.Ligado(aConfig, Fidelidade.Achados);
+        // D.3 (Fidelidade:Arquivos): achado de Arquivos que veio com as três evidências vai pelo caminho transacional.
+        var arquivosD3 = Fidelidade.Ligado(aConfig, Fidelidade.Arquivos);
 
         foreach (var achado in aAchados)
         {
+            if (arquivosD3 && achado.Etapa == "Arquivos" && DecisaoArquivos.TemTres(achado.Evidencias))
+            {
+                var ev = achado.Evidencias!;
+                await RegistrarComEvidenciasAsync(
+                    new AchadoNovo(aAlvoId, aRunId, achado.Etapa, achado.Chave, achado.Titulo, achado.Severidade,
+                        achado.Confianca == RegraEvidencia.Suspeita ? RegraEvidencia.Suspeita : RegraEvidencia.Confirmado),
+                    DecisaoArquivos.Conteudo(ev, PapelEvidencia.Baseline),
+                    DecisaoArquivos.Conteudo(ev, PapelEvidencia.Controle),
+                    DecisaoArquivos.Conteudo(ev, PapelEvidencia.Prova),
+                    CancellationToken.None);
+                continue;
+            }
+
             var (cwe, confianca, remediacao) = AchadoClassificador.Classificar(achado.Etapa, achado.Chave, achado.Titulo);
             string? situacao = null;
             if (exigirEvidencia) (confianca, situacao) = RegraEvidencia.Avaliar(achado.Evidencias);
@@ -111,6 +136,45 @@ public class AchadoService(
             foreach (var evidencia in achado.Evidencias ?? [])
                 await aRepo.RegistrarEvidenciaPapelAsync(id, evidencia.Conteudo, evidencia.Papel, aRunId);
         }
+    }
+
+    public async Task<int> RegistrarComEvidenciasAsync(AchadoNovo aAchado, string aEvidenciaBaseline, string aEvidenciaControle,
+        string aEvidenciaProva, CancellationToken aCt)
+    {
+        aCt.ThrowIfCancellationRequested();
+        // Nunca grava segredo em claro: as três passam pelo mascaramento antes de qualquer INSERT.
+        var baseline = SecretMasker.Mascarar(aEvidenciaBaseline);
+        var controle = SecretMasker.Mascarar(aEvidenciaControle);
+        var prova = SecretMasker.Mascarar(aEvidenciaProva);
+        var (cwe, _, remediacao) = AchadoClassificador.Classificar(aAchado.Etapa, aAchado.Chave, aAchado.Titulo);
+        var suspeita = aAchado.Confianca == RegraEvidencia.Suspeita;
+
+        // Integridade: achado + três evidências + marca na mesma transação (conexões em sequência, sem promover a distribuída).
+        using var transacao = new TransactionScope(TransactionScopeOption.Required,
+            new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+            TransactionScopeAsyncFlowOption.Enabled);
+
+        var (id, _) = await aRepo.UpsertAsync(new Achado
+        {
+            AlvoId = aAchado.AlvoId,
+            Etapa = aAchado.Etapa,
+            Chave = Cortar(aAchado.Chave, 512),
+            Titulo = Cortar(aAchado.Titulo, 512),
+            Severidade = aAchado.Severidade,
+            Confianca = aAchado.Confianca,
+            Cwe = cwe,
+            Remediacao = remediacao,
+            UltimoRunId = aAchado.RunId,
+            Situacao = suspeita ? RegraEvidencia.SemControle : null,
+        });
+        await aRepo.RegistrarEvidenciaPapelAsync(id, baseline, PapelEvidencia.Baseline, aAchado.RunId);
+        await aRepo.RegistrarEvidenciaPapelAsync(id, controle, PapelEvidencia.Controle, aAchado.RunId);
+        await aRepo.RegistrarEvidenciaPapelAsync(id, prova, PapelEvidencia.Prova, aAchado.RunId);
+        // MarcarSemControle: Suspeita leva a marca; Confirmado limpa uma marca antiga.
+        await aRepo.AtualizarSituacaoAsync(id, suspeita ? RegraEvidencia.SemControle : null);
+
+        transacao.Complete();
+        return id;
     }
 
     public Task<int> FecharAusentesAsync(int aAlvoId, IReadOnlyCollection<string> aEtapas, int aRunId) =>

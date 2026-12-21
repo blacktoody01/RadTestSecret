@@ -278,7 +278,9 @@ public class VarreduraWorker(
     /// AchadoService usa para gravar —, para o veredito e o achado persistido não divergirem.
     /// </param>
     internal static List<AchadoEtapa> ComConfianca(List<AchadoEtapa> aAchados, bool aExigirEvidencia = false) =>
-        aAchados.Select(a => aExigirEvidencia ? a with { Confianca = RegraEvidencia.Avaliar(a.Evidencias).Confianca }
+        aAchados.Select(a => aExigirEvidencia
+                // D.3: o que o módulo já decidiu como Suspeita continua Suspeita, mesmo com as três evidências.
+                ? a with { Confianca = a.Confianca == RegraEvidencia.Suspeita ? RegraEvidencia.Suspeita : RegraEvidencia.Avaliar(a.Evidencias).Confianca }
                 : a.Confianca != null ? a
                 : a with { Confianca = AchadoClassificador.Classificar(a.Etapa, a.Chave, a.Titulo).Confianca })
             .ToList();

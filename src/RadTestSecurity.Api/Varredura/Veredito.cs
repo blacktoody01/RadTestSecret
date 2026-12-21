@@ -61,7 +61,9 @@ public static class Normalizador
     public static List<AchadoEtapa> DeArquivos(RunArquivos aRun) =>
         Unicos(aRun.Achados
             .Where(a => a.Severidade != "Info")
-            .Select(a => new AchadoEtapa("Arquivos", $"{a.RegraCodigo}|{SemLinha(a.Local)}", $"{a.Titulo} — {a.Local}", a.Severidade)));
+            .Select(a => new AchadoEtapa("Arquivos", $"{a.RegraCodigo}|{SemLinha(a.Local)}", $"{a.Titulo} — {a.Local}", a.Severidade,
+                // Fidelidade D.3: confiança e evidências decididas no módulo (nulas com a flag desligada).
+                Confianca: a.Confianca, Evidencias: RadTestSecurity.Api.Services.DecisaoArquivos.EvidenciasDe(a))));
 
     public static List<AchadoEtapa> DeCheckagem(RunCheckagem aRun, IReadOnlyDictionary<string, string> aSeveridadeControle, PoliticaVarredura aPolitica)
     {
