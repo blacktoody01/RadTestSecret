@@ -5,7 +5,9 @@ namespace RadTestSecurity.Api.Varredura;
 
 /// <summary>Um achado de qualquer etapa, no mesmo formato. Chave = identifica o achado dentro da etapa (usada nas exceções).</summary>
 /// <param name="Bloqueia">Força o nível (ex.: score abaixo do mínimo). null = decide pela severidade.</param>
-public record AchadoEtapa(string Etapa, string Chave, string Titulo, string Severidade, bool? Bloqueia = null);
+/// <param name="Confianca">Bloco C/D: Confirmado | Suspeita (ou a confiança legada). null = não informado.</param>
+public record AchadoEtapa(string Etapa, string Chave, string Titulo, string Severidade, bool? Bloqueia = null,
+    string? Confianca = null);
 
 /// <summary>Uma linha do veredito. Nivel: Bloqueia | Ressalva | Aceito.</summary>
 public record Motivo(
@@ -145,7 +147,8 @@ public static class VereditoService
         IReadOnlyList<ExcecaoAchado> aExcecoes,
         IReadOnlySet<string>? aChavesUltimaAprovada, // null = nunca houve versão aprovada: nada é marcado como novo
         DateTime aAgoraUtc,
-        IReadOnlySet<string>? aFalsosPositivos = null)
+        IReadOnlySet<string>? aFalsosPositivos = null,
+        bool aSoConfirmadoReprova = false) // bloco C (Fidelidade:Veredito): só Confirmado dispara Crítico/Alto
     {
         var vigentes = aExcecoes
             .Where(e => e.Ativa && (e.ValidaAte == null || e.ValidaAte > aAgoraUtc))
@@ -156,7 +159,8 @@ public static class VereditoService
         // DAST gera ruído: até MaxDastHigh alertas High (não aceitos) ficam como ressalva
         var dastHighs = aEtapas.Where(e => e.Tipo == "Dast")
             .SelectMany(e => e.Achados)
-            .Count(a => a.Severidade == "High" && !Aceito(a, vigentes) && !falsos.Contains($"{a.Etapa}|{a.Chave}"));
+            .Count(a => a.Severidade == "High" && !Aceito(a, vigentes) && !falsos.Contains($"{a.Etapa}|{a.Chave}")
+                        && (!aSoConfirmadoReprova || Confirmado(a)));
         var dastHighBloqueia = dastHighs > aPolitica.MaxDastHigh;
 
         var motivos = new List<Motivo>();
@@ -198,6 +202,17 @@ public static class VereditoService
                 };
                 if (nivel == null) continue; // Low/Info não entram no veredito
 
+                // Bloco C: achado de Crítico/Alto que não reproduziu não reprova — vira ressalva explícita.
+                if (aSoConfirmadoReprova && achado.Bloqueia == null
+                    && achado.Severidade is "Critical" or "High" && !Confirmado(achado))
+                {
+                    motivos.Add(new Motivo(achado.Etapa, achado.Chave, $"{achado.Titulo} (suspeita, não reproduziu)",
+                        achado.Severidade, "Ressalva",
+                        Novo: aChavesUltimaAprovada != null && !aChavesUltimaAprovada.Contains($"{achado.Etapa}|{achado.Chave}"),
+                        Justificativa: SuspeitaNaoReproduziu));
+                    continue;
+                }
+
                 motivos.Add(new Motivo(achado.Etapa, achado.Chave, achado.Titulo, achado.Severidade, nivel,
                     Novo: aChavesUltimaAprovada != null && !aChavesUltimaAprovada.Contains($"{achado.Etapa}|{achado.Chave}")));
             }
@@ -216,6 +231,10 @@ public static class VereditoService
         return new ResultadoVeredito(veredito, ordenados,
             motivos.Count(m => m.Nivel == "Bloqueia"), motivos.Count(m => m.Nivel == "Ressalva"), motivos.Count(m => m.Nivel == "Aceito"));
     }
+
+    public const string SuspeitaNaoReproduziu = "suspeita, não reproduziu";
+
+    private static bool Confirmado(AchadoEtapa aAchado) => aAchado.Confianca == "Confirmado";
 
     private static bool Casa(ExcecaoAchado aExcecao, AchadoEtapa aAchado) =>
         aExcecao.Etapa == aAchado.Etapa && aExcecao.Chave == aAchado.Chave;

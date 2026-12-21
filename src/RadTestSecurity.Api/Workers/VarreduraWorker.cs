@@ -61,6 +61,8 @@ public class VarreduraWorker(
             var achadoRepo = scope.ServiceProvider.GetRequiredService<IAchadoRepository>();
             var achadoService = scope.ServiceProvider.GetRequiredService<IAchadoService>();
             var falsos = await achadoRepo.ChavesFalsosPositivosAsync(alvo.Id);
+            // Bloco C (Fidelidade:Veredito): só achado Confirmado dispara Crítico/Alto no veredito.
+            var soConfirmado = Fidelidade.Ligado(aConfig, Fidelidade.Veredito);
 
             var resultados = new List<ResultadoEtapa>();
             var cancelado = false;
@@ -108,6 +110,7 @@ public class VarreduraWorker(
                     var (achados, resumo) = statusFinal == null
                         ? ([], $"Tempo esgotado ({Limite(etapa.Tipo).TotalMinutes:0} min). A execução #{runModulo} continua no módulo.")
                         : await LerResultadoAsync(scope.ServiceProvider, repo, etapa.Tipo, runModulo, politica, mapaSeveridade);
+                    if (soConfirmado) achados = ComConfianca(achados);
 
                     etapa.Status = statusFinal is "Concluido" or "Abortado" ? "Concluido" : "Erro";
                     etapa.Resumo = Cortar(resumo, 1000);
@@ -121,7 +124,7 @@ public class VarreduraWorker(
                 }
 
                 // Placar da etapa sozinha (para a tela)
-                var parcial = VereditoService.Avaliar(politica, [resultados[^1]], excecoes, null, DateTime.UtcNow, falsos);
+                var parcial = VereditoService.Avaliar(politica, [resultados[^1]], excecoes, null, DateTime.UtcNow, falsos, soConfirmado);
                 etapa.Bloqueios = parcial.Bloqueios;
                 etapa.Ressalvas = parcial.Ressalvas;
                 await repo.AtualizarEtapaAsync(etapa);
@@ -163,7 +166,7 @@ public class VarreduraWorker(
             var etapasRodadas = resultados.Where(r => r.Status == "Concluido").Select(r => r.Tipo).ToList();
             await achadoService.FecharAusentesAsync(alvo.Id, etapasRodadas, aRunId);
 
-            var resultado = VereditoService.Avaliar(politica, resultados, excecoes, chavesAnteriores, DateTime.UtcNow, falsos);
+            var resultado = VereditoService.Avaliar(politica, resultados, excecoes, chavesAnteriores, DateTime.UtcNow, falsos, soConfirmado);
             run.Status = "Concluido";
             run.Veredito = resultado.Veredito;
             run.Bloqueios = resultado.Bloqueios;
@@ -255,6 +258,16 @@ public class VarreduraWorker(
     // ============================================================
     // RESULTADO DE CADA MÓDULO
     // ============================================================
+
+    /// <summary>
+    /// Bloco C: garante Confianca em todo achado antes do veredito. O que o módulo não informou
+    /// recebe a confiança que o AchadoClassificador já grava em dbo.Achado (Confirmado = provado;
+    /// Provavel/Heuristico não são reprodução e contam como suspeita no veredito).
+    /// </summary>
+    internal static List<AchadoEtapa> ComConfianca(List<AchadoEtapa> aAchados) =>
+        aAchados.Select(a => a.Confianca != null ? a
+                : a with { Confianca = AchadoClassificador.Classificar(a.Etapa, a.Chave, a.Titulo).Confianca })
+            .ToList();
 
     private static async Task<(List<AchadoEtapa> Achados, string Resumo)> LerResultadoAsync(
         IServiceProvider aSp, IVarreduraRepository aRepo, string aTipo, int aRunId,
