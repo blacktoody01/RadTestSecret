@@ -1,6 +1,6 @@
 import {
   Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText,
-  Typography, Divider, Chip, Select, MenuItem, FormControl, alpha,
+  Typography, Divider, Chip, Select, MenuItem, FormControl, alpha, useTheme,
 } from '@mui/material';
 import {
   Dashboard as DashboardIcon,
@@ -17,6 +17,7 @@ import {
   Storage as SqlIcon,
   FindInPage as FileSearchIcon,
   RocketLaunch as RocketIcon,
+  Terminal as TerminalIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 
@@ -27,6 +28,7 @@ interface SidebarProps {
 }
 
 const navItems = [
+  { label: 'Live Ops',       icon: <TerminalIcon />,  path: '/live'       },
   { label: 'Visão Geral',    icon: <DashboardIcon />, path: '/'           },
   { label: 'Alvos',          icon: <TargetIcon />,    path: '/alvos'      },
   { label: 'Varredura Pré-Prod', icon: <RocketIcon />, path: '/varredura' },
@@ -48,6 +50,8 @@ const ambienteColor = (amb: string) =>
 export function Sidebar({ alvos, alvoSelecionadoId, onAlvoChange }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const kaliAtivo = useTheme().palette.mode === 'dark';
+  const corAtivo = kaliAtivo ? '#367BF0' : 'rgba(255,255,255,0.6)';
 
   return (
     <Drawer variant="permanent" anchor="left">
@@ -135,16 +139,16 @@ export function Sidebar({ alvos, alvoSelecionadoId, onAlvoChange }: SidebarProps
               key={item.path}
               onClick={() => navigate(item.path)}
               sx={{
-                borderRadius: 2.5,
                 mb: 0.5,
                 py: 1,
                 px: 1.5,
-                backgroundColor: ativo ? 'rgba(255,255,255,0.15)' : 'transparent',
+                backgroundColor: ativo ? (kaliAtivo ? 'rgba(54,123,240,0.16)' : 'rgba(255,255,255,0.15)') : 'transparent',
+                borderRadius: kaliAtivo ? 0.5 : 2.5,
                 '&:hover': { backgroundColor: 'rgba(255,255,255,0.1)' },
                 transition: 'all 0.2s',
                 ...(ativo && {
                   boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-                  borderLeft: '3px solid rgba(255,255,255,0.6)',
+                  borderLeft: `3px solid ${corAtivo}`,
                 }),
               }}
             >
@@ -167,6 +171,13 @@ export function Sidebar({ alvos, alvoSelecionadoId, onAlvoChange }: SidebarProps
                   },
                 }}
               />
+              {item.label === 'Live Ops' && (
+                <Chip label="● LIVE" size="small" sx={{
+                  height: 18, fontSize: 9, fontWeight: 700,
+                  backgroundColor: alpha('#FF3B4F', 0.18),
+                  color: '#FF3B4F',
+                }} />
+              )}
               {item.label === 'Ataque DAST' && (
                 <Chip label="DAST" size="small" sx={{
                   height: 18, fontSize: 9, fontWeight: 700,

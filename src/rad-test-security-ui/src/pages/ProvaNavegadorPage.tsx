@@ -178,7 +178,7 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
                 {(prova.rotas ?? []).filter((r: any) => r.leuDado).map((r: any) => (
                   <Box key={r.caminho} sx={{
                     mb: 2, p: 2, borderRadius: 2,
-                    bgcolor: '#FFF5F5', border: '1px solid #C6282833',
+                    bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(229,53,74,0.08)' : '#FFF5F5', border: '1px solid #C6282833',
                   }}>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
                       <Typography sx={{ fontFamily: 'monospace', fontWeight: 700 }}>

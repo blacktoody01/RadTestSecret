@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Card, CardContent, Typography, Button, Stack, Alert, Dialog,
-  DialogTitle, DialogContent, DialogActions, Grid, IconButton, Tooltip,
+  DialogTitle, DialogContent, DialogActions, Grid, IconButton, Tooltip, useTheme,
 } from '@mui/material';
 import {
   Download as DownloadIcon, Compare as CompareIcon, Assessment as ReportIcon,
@@ -10,11 +10,12 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { AgGridReact } from 'ag-grid-react';
 import {
-  AllCommunityModule, ModuleRegistry, themeQuartz, type ColDef,
+  AllCommunityModule, ModuleRegistry, type ColDef,
 } from 'ag-grid-community';
 import { historicoApi, checkagemApi, dastApi, cargaApi, validacaoApi } from '../api/apiClient';
 import { StatusBubble } from '../components/shared/StatusBubble';
 import { ScoreGauge } from '../components/shared/ScoreGauge';
+import { grdThemeClaro, grdThemeKali } from '../theme/gridTheme';
 
 function RelatorioCell(p: {
   data?: { tipo: string; id: number };
@@ -40,12 +41,6 @@ function RelatorioCell(p: {
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
-const grdTheme = themeQuartz.withParams({
-  headerBackgroundColor: '#1a4a8a',
-  headerTextColor: '#ffffff',
-  fontFamily: 'Roboto, Inter, sans-serif',
-});
-
 interface HistoricoPageProps {
   alvoId: number | null;
 }
@@ -53,6 +48,7 @@ interface HistoricoPageProps {
 export function HistoricoPage({ alvoId }: HistoricoPageProps) {
   const navigate = useNavigate();
   const grdHistorico = useRef<AgGridReact>(null);
+  const grdTheme = useTheme().palette.mode === 'dark' ? grdThemeKali : grdThemeClaro;
   const [selecionados, setSelecionados] = useState<any[]>([]);
   const [comparacao, setComparacao] = useState<any[] | null>(null);
 

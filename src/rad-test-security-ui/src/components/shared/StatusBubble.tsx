@@ -1,4 +1,4 @@
-import { Box, Chip } from '@mui/material';
+import { Box, Chip, alpha, lighten, useTheme } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import ErrorIcon from '@mui/icons-material/Error';
@@ -34,7 +34,12 @@ const statusConfig: Record<string, { color: string; bg: string; icon: React.Reac
 };
 
 export function StatusBubble({ status, size = 'small', showIcon = true }: StatusBubbleProps) {
-  const cfg = statusConfig[status] ?? statusConfig['Info'];
+  const base = statusConfig[status] ?? statusConfig['Info'];
+  const escuro = useTheme().palette.mode === 'dark';
+  // No tema Kali o fundo pastel claro some no preto: vira um fundo translúcido da própria cor.
+  const cfg = !escuro ? base
+    : base.color === '#FFFFFF' ? { ...base, bg: alpha(base.bg, 0.85) }
+    : { ...base, color: lighten(base.color, 0.35), bg: alpha(base.color, 0.16) };
   return (
     <Chip
       label={cfg.label}

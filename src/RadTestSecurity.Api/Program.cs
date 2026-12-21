@@ -272,10 +272,22 @@ builder.Services.AddHostedService<ExploracaoWorker>();
 // (a instância que os reservou caiu no meio do processamento).
 builder.Services.AddHostedService<RecuperacaoFilasService>();
 
+// Live Ops: terminal ao vivo do que cada job executa em cada alvo (logs + requisições HTTP de saída).
+// O DiagnosticListener do HttpClient cria uma Activity por requisição; o propagador "sem saída"
+// garante que isso não injete traceparent/baggage nas requisições enviadas aos alvos.
+System.Diagnostics.DistributedContextPropagator.Current =
+    System.Diagnostics.DistributedContextPropagator.CreateNoOutputPropagator();
+builder.Services.AddSingleton<LiveOpsBus>();
+builder.Services.AddSingleton<LiveOpsHttpObserver>();
+builder.Services.AddSingleton<ILoggerProvider, LiveOpsLoggerProvider>();
+
 // ============================================================
 // BUILD
 // ============================================================
 var app = builder.Build();
+
+// Antes dos workers subirem (app.Run), para nenhuma requisição de job escapar do terminal.
+app.Services.GetRequiredService<LiveOpsHttpObserver>().Iniciar();
 
 // Carrega o proxy residencial de saída (se configurado no banco) para o estado global.
 // Falha ao ler não impede a API de subir: o modo proxy simplesmente fica desligado.

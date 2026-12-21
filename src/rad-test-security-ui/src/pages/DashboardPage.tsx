@@ -1,6 +1,6 @@
 import {
   Box, Grid, Card, CardContent, Typography, Button,
-  Alert, Skeleton, alpha, useTheme, Stack, IconButton, Tooltip,
+  Alert, Skeleton, alpha, lighten, useTheme, Stack, IconButton, Tooltip,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
@@ -136,16 +136,18 @@ export function DashboardPage({ alvoId, alvoNome }: DashboardPageProps) {
         {statsCards.map((card) => (
           <Grid size={{ xs: 6, md: 3 }} key={card.titulo}>
             <Card sx={{
-              background: `linear-gradient(135deg, ${card.bg} 0%, ${alpha(card.cor, 0.08)} 100%)`,
+              background: theme.palette.mode === 'dark'
+                ? `linear-gradient(135deg, ${alpha(card.cor, 0.16)} 0%, ${alpha(card.cor, 0.03)} 100%)`
+                : `linear-gradient(135deg, ${card.bg} 0%, ${alpha(card.cor, 0.08)} 100%)`,
               border: `1.5px solid ${alpha(card.cor, 0.2)}`,
             }}>
               <CardContent sx={{ py: 2, px: 2.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
                   <Box>
-                    <Typography variant="caption" sx={{ color: card.cor, fontWeight: 700, fontSize: 11 }}>
+                    <Typography variant="caption" sx={{ color: theme.palette.mode === 'dark' ? lighten(card.cor, 0.3) : card.cor, fontWeight: 700, fontSize: 11 }}>
                       {card.titulo.toUpperCase()}
                     </Typography>
-                    <Typography variant="h4" sx={{ color: card.cor, fontWeight: 800, mt: 0.5 }}>
+                    <Typography variant="h4" sx={{ color: theme.palette.mode === 'dark' ? lighten(card.cor, 0.3) : card.cor, fontWeight: 800, mt: 0.5 }}>
                       {card.valor}
                     </Typography>
                   </Box>

@@ -74,49 +74,102 @@ export const lightTheme = createTheme({
   },
 });
 
+/**
+ * Tema escuro "Kali": preto, azul do Kali (#367BF0), fonte monoespaçada, cantos retos e
+ * bordas finas — o painel inteiro com cara de terminal.
+ */
+export const kali = {
+  bg: '#07090C',
+  panel: '#0D1117',
+  panelHead: '#0A0E14',
+  line: '#1B2330',
+  blue: '#367BF0',
+  cyan: '#23D5FF',
+  green: '#3CFF6B',
+  red: '#FF3B4F',
+  yellow: '#FFCC33',
+  magenta: '#D36BFF',
+  orange: '#FF7A3B',
+  text: '#C9D1D9',
+  dim: '#5B6675',
+  mono: '"JetBrains Mono", "Fira Code", "Cascadia Code", Consolas, monospace',
+};
+
 export const darkTheme = createTheme({
   palette: {
     mode: 'dark',
     ...radPalette,
-    primary:   { main: '#3B8FE8', light: '#5BA3F0', dark: '#2870C4', contrastText: '#FFFFFF' },
-    background: { default: '#0E1520', paper: '#162032' },
-    text: { primary: '#E8EDF3', secondary: '#94A3B8' },
+    primary:   { main: kali.blue, light: '#5E97F5', dark: '#2459B8', contrastText: '#FFFFFF' },
+    success:   { main: '#1FCF5A', light: kali.green, dark: '#139A40', contrastText: '#000000' },
+    warning:   { main: '#E6B422', light: kali.yellow, dark: '#A88214', contrastText: '#000000' },
+    error:     { main: '#E5354A', light: kali.red, dark: '#A8202F', contrastText: '#FFFFFF' },
+    info:      { main: '#1BB4D8', light: kali.cyan, dark: '#13809A', contrastText: '#000000' },
+    background: { default: kali.bg, paper: kali.panel },
+    text: { primary: kali.text, secondary: '#8B95A3' },
+    divider: kali.line,
   },
   typography: {
-    fontFamily: '"Roboto", "Inter", "Segoe UI", sans-serif',
-    h4: { fontWeight: 700, letterSpacing: '-0.5px' },
-    h5: { fontWeight: 600 },
+    fontFamily: kali.mono,
+    fontSize: 13,
+    h4: { fontWeight: 700, letterSpacing: '1px' },
+    h5: { fontWeight: 600, letterSpacing: '0.5px' },
     h6: { fontWeight: 600 },
     subtitle1: { fontWeight: 500 },
   },
-  shape: { borderRadius: 14 },
+  shape: { borderRadius: 4 },
   components: {
+    MuiCssBaseline: {
+      styleOverrides: {
+        body: { background: kali.bg, color: kali.text },
+        '::-webkit-scrollbar-thumb': { background: '#1F2A3A' },
+        '::selection': { background: 'rgba(54,123,240,0.45)' },
+      },
+    },
+    MuiPaper: {
+      styleOverrides: { root: { backgroundImage: 'none' } },
+    },
     MuiCard: {
       styleOverrides: {
         root: {
-          borderRadius: 16,
-          boxShadow: '0 2px 16px rgba(0,0,0,0.4)',
-          border: '1px solid rgba(59,143,232,0.12)',
-          background: '#162032',
+          borderRadius: 4,
+          boxShadow: 'none',
+          border: `1px solid ${kali.line}`,
+          background: kali.panel,
         },
       },
     },
     MuiButton: {
       styleOverrides: {
-        root: { borderRadius: 10, textTransform: 'none', fontWeight: 600, padding: '8px 20px' },
+        root: { borderRadius: 3, textTransform: 'none', fontWeight: 600, padding: '7px 18px', letterSpacing: '0.3px' },
+        contained: { boxShadow: '0 0 0 1px rgba(54,123,240,0.4), 0 0 12px rgba(54,123,240,0.25)' },
       },
     },
     MuiChip: {
-      styleOverrides: { root: { borderRadius: 8, fontWeight: 600 } },
+      styleOverrides: { root: { borderRadius: 3, fontWeight: 700 } },
+    },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: { background: '#05070A' },
+        notchedOutline: { borderColor: kali.line },
+      },
+    },
+    MuiTableCell: {
+      styleOverrides: {
+        root: { borderBottom: '1px solid #121922' },
+        head: { color: kali.dim, textTransform: 'uppercase', fontSize: 11, letterSpacing: '1px' },
+      },
+    },
+    MuiAppBar: {
+      styleOverrides: { root: { backgroundImage: 'none' } },
     },
     MuiDrawer: {
       styleOverrides: {
         paper: {
-          background: 'linear-gradient(180deg, #0A1525 0%, #0E1E35 60%, #162032 100%)',
+          background: '#05070A',
           color: '#FFFFFF',
           width: 280,
-          borderRight: '1px solid rgba(59,143,232,0.15)',
-          boxShadow: '4px 0 20px rgba(0,0,0,0.4)',
+          borderRight: `1px solid ${kali.line}`,
+          boxShadow: 'none',
         },
       },
     },

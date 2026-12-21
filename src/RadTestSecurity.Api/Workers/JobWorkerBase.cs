@@ -1,5 +1,6 @@
 using RadTestSecurity.Api.Models;
 using RadTestSecurity.Api.Repositories;
+using RadTestSecurity.Api.Services;
 
 namespace RadTestSecurity.Api.Workers;
 
@@ -69,29 +70,69 @@ public abstract class JobWorkerBase(IServiceScopeFactory aScopes, ILogger aLogge
         var fila = escopo.ServiceProvider.GetRequiredService<IJobQueue>();
         var ct = CancellationToken.None; // o job em voo termina mesmo com o host parando
 
+        // Live Ops: marca o job corrente para logs e requisições HTTP serem atribuídos a ele.
+        var bus = escopo.ServiceProvider.GetService<LiveOpsBus>();
+        var vivo = bus is null ? null : await MontarJobVivoAsync(aJob, escopo.ServiceProvider);
+        if (vivo is not null)
+        {
+            LiveOpsContexto.Atual = vivo;
+            bus!.JobIniciado(vivo);
+        }
+        var final = "Falhou";
+        string? erro = null;
+
         try
         {
             var status = await ExecutarAsync(aJob, escopo.ServiceProvider, ct);
+            final = status.ToString();
             await fila.ConcluirAsync(aJob.Id, status, null, ct);
         }
         catch (JobReagendadoException)
         {
             // O worker já chamou IJobQueue.ReagendarAsync; nada a concluir aqui.
+            final = "Reagendado";
         }
         catch (OperationCanceledException)
         {
             // Lease expira sozinho e o reaper recoloca.
+            final = "Cancelado";
             aLogger.LogInformation("Job {Job} cancelado em execução.", aJob.Id);
         }
         catch (Exception ex)
         {
+            erro = ex.Message;
             aLogger.LogError(ex, "Job {Job} ({Tipo}) falhou na tentativa {Tentativa}.",
                              aJob.Id, aJob.Tipo, aJob.Tentativas);
             await fila.FalharAsync(aJob.Id, ex.Message, ct);
         }
         finally
         {
+            if (vivo is not null)
+            {
+                bus!.JobFinalizado(vivo, final, erro);
+                LiveOpsContexto.Atual = null;
+            }
             aVagas.Release();
         }
+    }
+
+    private async Task<JobVivo?> MontarJobVivoAsync(JobReserva aJob, IServiceProvider aScope)
+    {
+        string? nome = null, host = null, ambiente = null;
+        try
+        {
+            if (aJob.AlvoId is int alvoId && aScope.GetService<IAlvoRepository>() is { } repo
+                && await repo.BuscarPorIdAsync(alvoId) is { } alvo)
+            {
+                nome = alvo.Nome;
+                ambiente = alvo.Ambiente;
+                host = Uri.TryCreate(alvo.UrlBase, UriKind.Absolute, out var u) ? u.Host : alvo.UrlBase;
+            }
+        }
+        catch (Exception ex)
+        {
+            aLogger.LogDebug(ex, "Live Ops: não leu o alvo do job {Job}.", aJob.Id);
+        }
+        return new JobVivo(aJob.Id, aJob.Tipo, aJob.AlvoId, nome, host, ambiente, GetType().Name, DateTime.UtcNow);
     }
 }

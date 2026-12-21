@@ -203,3 +203,23 @@ export const varreduraApi = {
   criarExcecao:    (dto: unknown)   => apiClient.post('/api/varreduras/excecoes', dto),
   revogarExcecao:  (id: number)     => apiClient.delete(`/api/varreduras/excecoes/${id}`),
 };
+
+// ---- Live Ops: terminal ao vivo dos jobs ----
+export interface LiveOpsEvento {
+  seq: number; emUtc: string; jobId: number | null; tipo: string | null; alvo: string | null;
+  nivel: 'cmd' | 'info' | 'ok' | 'warn' | 'erro' | 'achado' | 'http'; texto: string;
+}
+export interface LiveOpsJob {
+  id: number; tipo: string; alvoId: number | null; alvoNome: string | null; ambiente: string | null;
+  worker: string | null; tentativas: number; host: string | null; iniciadoEmUtc: string | null;
+}
+export interface LiveOpsSnapshot {
+  agoraUtc: string; iniciadoEmUtc: string; ultimoSeq: number;
+  eventos: LiveOpsEvento[]; jobs: LiveOpsJob[]; fila: number;
+  achados24h: Record<string, number>; reqPorSegundo: number;
+  trafego: { ok: number; erro: number }[]; topHosts: { host: string; qtd: number }[];
+  proxy: boolean; erroBanco: string | null;
+}
+export const liveOpsApi = {
+  obter: (desde: number) => apiClient.get<LiveOpsSnapshot>('/api/liveops', { params: { desde } }),
+};

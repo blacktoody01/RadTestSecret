@@ -9,7 +9,7 @@ import {
 } from '@mui/icons-material';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { lightTheme, darkTheme } from './theme/radTheme';
+import { lightTheme, darkTheme, kali } from './theme/radTheme';
 import { Sidebar } from './components/layout/Sidebar';
 import { DashboardPage } from './pages/DashboardPage';
 import { DastPage } from './pages/DastPage';
@@ -25,6 +25,7 @@ import { ProvaNavegadorPage } from './pages/ProvaNavegadorPage';
 import { SqliLabPage } from './pages/SqliLabPage';
 import { ArquivosPage } from './pages/ArquivosPage';
 import { VarreduraPage } from './pages/VarreduraPage';
+import { LiveOpsPage } from './pages/LiveOpsPage';
 import { LoginPage } from './pages/LoginPage';
 import { alvoApi } from './api/apiClient';
 
@@ -70,7 +71,9 @@ function fnUsuarioDoToken(): AuthUsuario | null {
 }
 
 function AppLayout() {
-  const [darkMode, setDarkMode] = useState(false);
+  // Tema Kali (escuro) é o padrão; a escolha fica salva no navegador.
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rts_tema') !== 'claro');
+  useEffect(() => { localStorage.setItem('rts_tema', darkMode ? 'kali' : 'claro'); }, [darkMode]);
   const [alvoId, setAlvoId] = useState<number | null>(() => {
     const saved = sessionStorage.getItem('rts_alvo');
     return saved ? Number(saved) : null;
@@ -103,15 +106,15 @@ function AppLayout() {
         />
         <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', ml: '280px' }}>
           <AppBar position="sticky" elevation={0} sx={{
-            background: theme.palette.mode === 'dark' ? '#162032' : '#fff',
-            borderBottom: `1px solid ${theme.palette.mode === 'dark' ? 'rgba(59,143,232,0.12)' : 'rgba(0,76,153,0.08)'}`,
+            background: theme.palette.mode === 'dark' ? kali.panelHead : '#fff',
+            borderBottom: `1px solid ${theme.palette.mode === 'dark' ? kali.line : 'rgba(0,76,153,0.08)'}`,
             color: 'text.primary',
           }}>
             <Toolbar sx={{ gap: 1 }}>
               <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
                 {alvoAtual ? `📍 ${alvoAtual.nome} · ${alvoAtual.ambiente}` : 'Selecione um alvo'}
               </Typography>
-              <Tooltip title={darkMode ? 'Modo claro' : 'Modo escuro'}>
+              <Tooltip title={darkMode ? 'Modo claro' : 'Tema Kali (escuro)'}>
                 <IconButton onClick={() => setDarkMode(!darkMode)} size="small">
                   {darkMode ? <LightIcon /> : <DarkIcon />}
                 </IconButton>
@@ -145,6 +148,7 @@ function AppLayout() {
           <Box sx={{ flex: 1, background: theme.palette.background.default }}>
             <Routes>
               <Route path="/"          element={<DashboardPage alvoId={alvoId} alvoNome={alvoAtual?.nome} />} />
+              <Route path="/live"      element={<LiveOpsPage />} />
               <Route path="/alvos"     element={<AlvosPage alvoId={alvoId} />} />
               <Route path="/checkagem" element={<CheckagemPage alvoId={alvoId} alvoNome={alvoAtual?.nome} />} />
               <Route path="/dast"      element={<DastPage alvoId={alvoId} alvoNome={alvoAtual?.nome} alvoAmbiente={alvoAtual?.ambiente} />} />
