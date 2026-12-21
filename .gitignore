@@ -44,3 +44,7 @@ Thumbs.db
 
 # Senha local de desenvolvimento — nunca commitar
 SENHA-LOCAL.txt
+
+# Saída do database/auditar-migrations.ps1 (gerada em pasta temporária; por garantia)
+tabelas.txt
+colunas.txt

@@ -297,3 +297,77 @@ nunca sai `Aprovado`. A semente do run é o próprio `RunId`.
 - Testes contra banco real das migrations 029–033: o projeto não tem banco de
   teste; os scripts são idempotentes e foram escritos sobre o esquema das
   migrations anteriores, mas não foram executados num SQL Server nesta sessão.
+
+## Auditoria das migrations 029–033 num banco descartável (21/12/2026)
+LocalDB não está instalado nesta máquina (não há `sqllocaldb`). Em vez de
+instalar, usei um banco descartável **`RAD_RadTestSecurity_CI`** na instância
+local `.\SQLTESTE2022`. O banco real (`RAD_RadTestSecurity`) não foi tocado: o
+`database/executar-todas.ps1 -Banco <nome>` copia os scripts para uma pasta
+temporária trocando o nome do banco. Os dois scripts novos aceitam `-Servidor`
+e `-Banco` (o padrão é o LocalDB `(localdb)\RadTestCI`) e geram `tabelas.txt`
+e `colunas.txt` numa pasta temporária, fora do repositório.
+
+- `database/executar-todas.ps1`: roda da 001 até a última (ou até `-Ate N`) e para no primeiro erro.
+- `database/auditar-migrations.ps1`: confere as tabelas `dbo.X` e as colunas `COL_LENGTH` das migrations 020–039.
+
+**Primeira execução** (base migrada só até a 027):
+```
+TABELA INEXISTENTE: SeqCodigoAlvo em 023_indices_performance.sql
+TABELA INEXISTENTE: RunBaseline em 029_baseline_resposta.sql
+COLUNA INEXISTENTE: ResultadoControle.Eixo em 030_eixos.sql
+COLUNA INEXISTENTE: ResultadoControle.NaoAplicavelMotivo em 030_eixos.sql
+COLUNA INEXISTENTE: ResultadoValidacao.Eixo em 030_eixos.sql
+COLUNA INEXISTENTE: ResultadoSqliLab.Eixo em 030_eixos.sql
+COLUNA INEXISTENTE: AchadoArquivo.Eixo em 030_eixos.sql
+COLUNA INEXISTENTE: AlertaDast.Eixo em 030_eixos.sql
+COLUNA INEXISTENTE: Achado.Situacao em 031_confianca.sql
+COLUNA INEXISTENTE: Evidencia.Papel em 032_papel_evidencia.sql
+```
+Leitura: nenhuma referência quebrada. Toda linha de 029–032 é a tabela ou a
+coluna que a própria migration cria. `CheckagemResultado` e `Situacao` (em
+resultado de controle) não aparecem porque as migrations já usavam os nomes
+reais (`ResultadoControle`, `Status`). `SeqCodigoAlvo` é falso positivo: a 023
+cria uma SEQUENCE, e a auditoria só olhava `sys.tables`; passou a olhar
+`sys.objects` dos tipos U e SO.
+
+**Execução final** (base nova, 001→033 do zero): saída vazia.
+
+**Reparos:** nenhuma migration nova precisou de conserto. As 029–033 rodaram
+duas vezes seguidas sem erro (idempotentes). Achado no caminho, **pré-existente**:
+a `003_seed_playbooks.sql` não é idempotente (na segunda execução viola
+`UQ` de `dbo.Conector`), embora o README diga que todas são.
+
+**CHECKs antes** (não existe `dbo.Run`; os runs são uma tabela por módulo):
+```
+Achado            CK_Achado_Confianca      Heuristico | Provavel | Confirmado
+ResultadoControle CK_RC_Status             Pulado | Aviso | Falhou | Passou          (NVARCHAR(8))
+RunArquivos       CK_RunArquivos_Status    Cancelado | Erro | Concluido | Rodando | Aguardando
+RunCheckagem      CK_RunCheck_Status       Cancelado | Erro | Concluido | Rodando | Aguardando
+RunVarredura      CK_RunVarredura_Status   Cancelado | Erro | Concluido | Rodando | Aguardando
+VarreduraEtapa    CK_VarreduraEtapa_Status Cancelado | Pulada | Erro | Concluido | Rodando | Pendente
+```
+**CHECKs depois:** `CK_Achado_Confianca` + `Suspeita`; `CK_RC_Status` +
+`NaoAplicavel`, `Incompleto` (coluna alargada para NVARCHAR(16));
+`CK_RunArquivos_Status`, `CK_RunCheck_Status` e `CK_VarreduraEtapa_Status` +
+`Incompleto`. Cada CHECK é derrubado pelo nome e recriado com todos os valores
+atuais mais os novos. `IX_Achado_Confirmado` foi criado.
+- Confianca: os valores não foram padronizados. `Provavel` continua valendo,
+  além de Heuristico, Suspeita e Confirmado, porque o `AchadoClassificador` grava
+  `Provavel` para DAST e Fuzzing e há linhas com esse valor. O veredito tem um
+  gatilho só: `Confianca = 'Confirmado'`.
+- `FalhaTransiente`: compila sem injetar nada (o `SeedRun` é parâmetro opcional).
+
+**Build e testes no lugar** (API local parada a pedido do usuário):
+`dotnet build` com 0 avisos e 0 erros; `dotnet test` com 581/581.
+**API contra o banco CI** (variável de ambiente `ConnectionStrings__DefaultConnection`,
+porta 5199, sem mexer no `appsettings.Database.json`): login do admin seed OK,
+`GET /api/dashboard` 200, `/health/ready` Healthy. A UI não foi aberta. A API
+de teste foi parada depois, e a API local do usuário **não** foi religada.
+
+## Ordem de ligar as flags
+1. **Agora:** `Achados` off, `Veredito` off.
+2. **Depois do D.3 em todos os módulos:** `Achados` on, `Veredito` off.
+3. **Por último:** `Achados` on e `Veredito` on.
+
+Critério para ligar `Achados`: `grep -rn 'Papel = "Controle"' src/` precisa
+aparecer em todos os módulos que emitem achado. Hoje não aparece em nenhum.
