@@ -174,6 +174,7 @@ export function LiveOpsPage() {
   const [linhas, setLinhas] = useState<LiveOpsEvento[]>([]);
   const [snap, setSnap] = useState<LiveOpsSnapshot | null>(null);
   const [conectado, setConectado] = useState(true);
+  const [motivoOffline, setMotivoOffline] = useState<string | null>(null);
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [pausado, setPausado] = useState(false);
   const [agora, setAgora] = useState(() => Date.now());
@@ -198,8 +199,15 @@ export function LiveOpsPage() {
         setOffsetRelogio(new Date(data.agoraUtc).getTime() - Date.now());
         setSnap(data);
         setConectado(true);
-      } catch {
-        if (vivo) setConectado(false);
+        setMotivoOffline(null);
+      } catch (e: unknown) {
+        if (vivo) {
+          setConectado(false);
+          const st = (e as { response?: { status?: number } })?.response?.status;
+          setMotivoOffline(st === 404
+            ? "a API em execução é anterior ao Live Ops: reinicie a API para ver os jobs aqui"
+            : st ? `API respondeu ${st}` : "API fora do ar");
+        }
       } finally {
         if (vivo) timer = window.setTimeout(fnBuscar, 1000);
       }
@@ -303,7 +311,9 @@ export function LiveOpsPage() {
               <Box sx={{ color: kali.dim }}>
                 <div style={{ color: kali.blue }}>┌──(<span style={{ color: kali.red, fontWeight: 700 }}>rad㉿kali</span>)-[<span style={{ color: '#fff', fontWeight: 700 }}>~/live</span>]</div>
                 <div style={{ color: kali.blue }}>└─$ <span style={{ color: '#fff' }}>tail -f /var/log/rad/jobs.log</span></div>
-                <div>[*] aguardando jobs… dispare uma checagem, DAST, SQLi, carga ou varredura e acompanhe aqui.</div>
+                {motivoOffline
+                  ? <div style={{ color: kali.red }}>[-] sem conexão com o Live Ops: {motivoOffline}.</div>
+                  : <div>[*] aguardando jobs… dispare uma checagem, DAST, SQLi, carga ou varredura e acompanhe aqui.</div>}
               </Box>
             )}
             {visiveis.map(ev => <LinhaTerminal key={ev.seq} ev={ev} />)}
