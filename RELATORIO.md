@@ -152,3 +152,148 @@ table-valued parameter de achado em lote, fase 6, não implementado) ·
 3. Decidir se vale a pena plugar `RadHttp` (fase 3) nos módulos existentes,
    um de cada vez, com teste próprio por módulo.
 4. Fase 11: dividir os 5 arquivos grandes, numa sessão dedicada só a isso.
+
+---
+
+# Fidelidade — blocos A a E
+
+Especificação escrita por outra IA, implementada como veio: mesmos nomes de
+arquivo, classe, migration e flag. Onde ela não batia com o código real, fiz a
+adaptação mínima e anotei abaixo (seção "Divergências"). Um commit por bloco
+na `main`: A `883ab81`, B `c42af81`, C `33fc1e9`, D `4de9863`, E `c3e16fa`.
+Os blocos F (melhorias por módulo) e G (suíte de âncoras) ficaram fora, como o
+próprio documento pede.
+
+Suíte de testes: **519 → 581** (62 novos, em `tests/RadTestSecurity.Tests/Fidelidade/`),
+todos passando. Build sem erros e sem avisos (`TreatWarningsAsErrors`).
+Observação: com a API local rodando, o `dotnet build` no lugar falha porque o
+`RadTestSecurity.Api.exe` em `bin/` está travado pelo processo; a verificação
+foi feita compilando para uma pasta de saída separada (`-o`).
+
+## Como ligar
+Tudo vem **desligado**. A especificação cita a chave `Fidelidade:<Modulo>` nas
+regras e `Fidelidade:Habilitado:<Modulo>` no bloco de configuração; as duas
+valem (`Services/Fidelidade.cs`). Rodar antes as migrations 029 a 033.
+
+| Flag | O que muda |
+|---|---|
+| `Arquivos` | Bloco A (sonda de baseline por run em `RunBaseline`, achado só com resposta `Real` e assinatura conferida) e bloco E (orçamento + semente) na frente Site |
+| `Checks` | Bloco B (cada controle roda nos eixos Anonimo/PerfilA/PerfilB, com `NaoAplicavel` e motivo) e bloco E (orçamento, `Incompleto`) |
+| `Veredito` | Bloco C: só achado `Confirmado` dispara Crítico/Alto; o resto vira ressalva "suspeita, não reproduziu" |
+| `Achados` | Bloco D: achado sem Prova + Controle + Baseline grava `Suspeita` + `SemControle` |
+| `Validacao`, `Sqli`, `Dast`, `Carga` | Existem no config, mas **nenhum código consulta ainda** (ver "Pendente") |
+
+**Atenção antes de ligar `Achados`:** nenhum módulo produz hoje as três
+evidências (ver D.3 abaixo). Com `Achados` ligado, todo achado vira `Suspeita`;
+com `Veredito` também ligado, nenhuma varredura reprova. Ligue `Achados` só
+quando os módulos emitirem Prova, Controle e Baseline.
+
+## Bloco A — baseline de resposta e soft-404
+**Feito.** `NormalizadorCorpo`, `AssinaturaConteudo` e `BaselineResposta`
+(Singleton) iguais ao texto. `RespostaRadHttp` ganhou `Classificacao` (e
+`ContentType`); `RadHttp` recebe o `BaselineResposta` e classifica quando
+recebe o `AlvoId`. No Arquivos, com a flag ligada: a sonda
+`/radtest-nao-existe-{seed:x8}` roda antes das sondas, é registrada em memória
+e em `dbo.RunBaseline`, e achado só sai com `Real` + `AssinaturaConteudo.Confere`
+(env, githead, zip, sql; tipo desconhecido passa). O filtro antigo
+(`SondasSite.EstaExposto`) continua valendo antes da regra nova.
+
+## Bloco B — matriz de autenticação
+**Feito para a Checagem.** `ContextoSessao`/`SessaoAlvo` em `Models/ContextoSessao.cs`,
+`ContextoExecucao` como no texto (sessão preguiçosa e em cache por eixo).
+`RadHttp.EnviarAsync` passou a exigir `ContextoSessao` + `SessaoAlvo` e injeta
+`Authorization: Bearer` ou `Cookie`. Na checagem, cada controle gera 3 linhas
+(`ResultadoControle.Eixo`); eixo sem credencial, com nível Passivo ou com login
+que falhou grava `NaoAplicavel` com `NaoAplicavelMotivo`, e o módulo continua.
+
+## Bloco C — confiança e confirmação dupla
+**Feito.** `ConfirmadorAchado` igual ao texto. Com `Veredito` ligado, Crítico/Alto
+que não é `Confirmado` vira ressalva com "suspeita, não reproduziu", e o teto
+de DAST High conta só confirmados. Gatilhos de política com `Bloqueia: true`
+(score abaixo do mínimo, carga abortada, taxa de erro) **não** mudaram: são
+métrica do run, não achado instável. A confiança de cada achado vem do módulo,
+quando ele informa; senão, da que o `AchadoClassificador` já gravava (só
+`Confirmado` conta; `Provavel`/`Heuristico` viram suspeita).
+
+## Bloco D — controle negativo obrigatório
+**Regra de gravação feita; controles por módulo pendentes.**
+`AchadoService.RegistrarAsync` (com `Achados`) exige Prova, Controle e Baseline
+(`RegraEvidencia`, também usada pelo veredito para não divergir); grava cada
+evidência com o papel, mascarada e na cadeia de hash da fase 7.
+- **Pendente, D.3 (tabela de controles por módulo):** nenhum módulo produz as
+  evidências ainda. O resultado de cada módulo chega à varredura pelo banco
+  (tabelas de run de cada módulo), que não tem onde guardar evidência por papel;
+  fazer isso é trabalho de cada módulo, que cabe no bloco F.
+
+## Bloco E — orçamento e determinismo
+**Feito para Arquivos e Checagem.** `OrcamentoRun` e `SeedRun` iguais ao texto.
+O consumo é por requisição, num `DelegatingHandler` (`OrcamentoHandler`), que
+também guarda o estouro quando um controle engole a exceção. Estouro → run
+`Incompleto` com motivo (Arquivos grava o que achou até ali; Checagem grava uma
+linha `ORCAMENTO`/`Incompleto`), etapa da varredura `Incompleto` e veredito que
+nunca sai `Aprovado`. A semente do run é o próprio `RunId`.
+
+## Divergências entre a especificação e o código (todas)
+1. **Numeração das migrations:** começa em 029 como na spec; não existem 024 nem 028.
+2. **`RunId BIGINT`** (spec) × `int` no código: tabela nova `RunBaseline` ficou
+   BIGINT como na spec; `ContextoExecucao.RunId` é `long`; os runs continuam `int`.
+3. **`RespostaHttp`** da spec é o `RespostaRadHttp` existente. O `RadHttp` não é
+   usado por nenhum módulo (fase 3), então o A e o B foram plugados direto no
+   cliente HTTP de cada módulo, e o `RadHttp` recebeu as mesmas regras.
+4. **"Antes de cada módulo, o orquestrador chama uma sonda":** a sonda roda dentro
+   do módulo Arquivos (o worker de cada módulo é quem fala com o alvo); só o
+   Arquivos tem sondas por caminho onde soft-404 importa.
+5. **Tabelas do 030:** `CheckagemResultado` → `ResultadoControle`; `AchadoSqli` →
+   `ResultadoSqliLab`. "Situacao" do resultado é a coluna `Status`
+   (`NVARCHAR(8)` alargada para 16, CHECK refeito com `NaoAplicavel` e `Incompleto`).
+6. **`SessaoAlvo` duplicado:** já existia `Services.SessaoAlvo` (Cabecalho/Valor).
+   O novo ficou em `Models` com o nome da spec; três arquivos ganharam um alias
+   de `using` para o antigo (sem mudança de comportamento) e `SessaoHttp.Converter`
+   converte um no outro.
+7. **`LoginAlvo` é estático:** a spec resolve `LoginAlvo` do container e chama
+   `EntrarAsync(alvoId, perfil, ct)`. Criei `ILoginAlvoPerfis`/`LoginAlvoPerfis`
+   com essa forma; por baixo, o `LoginAlvo` de sempre faz o login.
+8. **`NivelAgressividade` não existia:** virou um enum (Passivo/Seguro/Completo)
+   derivado do `PerfilVarredura`, que continua sendo a única regra do que cada
+   nível permite. Na checagem avulsa, o nível é o `PerfilPadrao` do gate
+   (Cliente = Passivo, demais = Completo).
+9. **`Achado.Confianca` já existia** (default `Heuristico`, CHECK em
+   Confirmado/Provavel/Heuristico). O `ADD` do 031 virou no-op; o CHECK passou a
+   aceitar `Suspeita`; o default não foi trocado.
+10. **`Achado.Situacao` não existia** (o índice do 031 e o `SemControle` do D
+    dependem dela): criada no 031, `NULL` = sem marca.
+11. **Veredito em `VarreduraService`:** o cálculo real é `VereditoService.Avaliar`
+    (`Varredura/Veredito.cs`), chamado pelo `VarreduraWorker`; foi ali que entrou.
+12. **`dbo.Evidencia`** existe (migration 025): o 032 entrou sem adaptação.
+13. **Status `Incompleto` dos runs** não tinha migration na spec: criei a 033
+    (CHECK de `RunCheckagem`, `RunArquivos` e `VarreduraEtapa`).
+14. **Flags fora da lista do config:** a política de veredito (C) e a gravação de
+    achado (D) não são módulos da lista; ganharam as flags `Veredito` e `Achados`.
+15. **`Random.Shared`:** a única ocorrência era o jitter do retry
+    (`FalhaTransiente`), não o fluxo de teste. Agora aceita `SeedRun` e, sem
+    semente, usa `RandomNumberGenerator` (mesmo ruído uniforme). É a única
+    mudança fora de flag, sem efeito de comportamento.
+
+## Checklist do autor (itens de A–E)
+- `grep -rn "Random.Shared\|new Random()"`: em `src/` não acha nada (o `SeedRun`
+  usa `new Random(aSeed)`). Acha só `tests/.../AnaliseCodigoTests.cs:150`, que é
+  dado de teste da regra SAST que detecta `new Random()` e precisa ficar.
+- Nenhum módulo emite achado sem Prova, Controle e Baseline: **não**. A regra
+  existe e vale com `Achados`, mas os módulos ainda não produzem as evidências (D.3).
+- Confianca preenchida em 100% dos achados: **sim**. A coluna é `NOT NULL` com
+  default, e com `Veredito` todo `AchadoEtapa` recebe confiança antes do veredito.
+- Veredito ignora Suspeita (para reprovar): **sim**, com `Veredito`.
+- Orçamento estourado nunca resulta em Aprovado: **sim**, em Arquivos e Checagem.
+- Flags Fidelidade desligam módulo sem erro: **sim**. Desligadas, o código roda
+  pelo caminho antigo (testes antigos verdes e testes que comparam com e sem flag).
+- RELATORIO.md atualizado: este texto.
+
+## Pendente (A–E)
+- Eixo (B) e orçamento/semente (E) em Validacao, SqliLab, DAST e Carga: as
+  colunas `Eixo` existem (030) e as flags estão no config, mas nenhum código
+  desses módulos foi alterado.
+- `ConfirmadorAchado` ainda não é chamado por nenhum módulo para reexecutar a prova.
+- D.3: controles negativos por módulo (IDOR, SQLi, Header, Arquivos, mass assignment).
+- Testes contra banco real das migrations 029–033: o projeto não tem banco de
+  teste; os scripts são idempotentes e foram escritos sobre o esquema das
+  migrations anteriores, mas não foram executados num SQL Server nesta sessão.

@@ -44,6 +44,13 @@ Execute na ordem, no SQL Server (`sqlcmd -f 65001` para manter acentos):
 23. `database/025_achado_fingerprint.sql` (cadeia de evidência com hash — `024` é reservada, não usada)
 24. `database/026_run_metadados.sql`
 25. `database/027_autorizacao_escopo.sql`
+26. `database/029_baseline_resposta.sql` (fidelidade A — baseline de soft-404; `028` não existe)
+27. `database/030_eixos.sql` (fidelidade B — eixo de autenticação por resultado)
+28. `database/031_confianca.sql` (fidelidade C — 'Suspeita' na confiança, `Achado.Situacao`)
+29. `database/032_papel_evidencia.sql` (fidelidade D — papel da evidência)
+30. `database/033_status_incompleto.sql` (fidelidade E — status Incompleto dos runs)
+
+As flags `Fidelidade:*` do `appsettings.json` vêm desligadas: sem elas os módulos rodam como antes (ver `RELATORIO.md`).
 
 Todas são idempotentes (rodar de novo não duplica nada) — seguro reexecutar a lista inteira numa base já migrada.
 
