@@ -12,6 +12,9 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { provaApi } from '../api/apiClient';
 import { fnImpactoHeader } from '../data/impactoControles';
+import { EntendaTeste } from '../components/relatorio/Conceitos';
+import { fnConclusao, fnMontarRelatorio } from '../relatorio/relatorioMarkdown';
+import { blocoEvidenciaSx, useCoresRelatorio } from '../theme/coresRelatorio';
 
 interface ProvaNavegadorPageProps {
   alvoId: number | null;
@@ -32,42 +35,8 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
     onSuccess: (res) => setProva(res.data),
   });
 
-  const fnTextoRelatorio = () => {
-    if (!prova) return '';
-    const ausentes = (prova.headers ?? []).filter((h: any) => !h.presente);
-    const linhas = [
-      `RELATÓRIO — Prova no navegador`,
-      `Alvo: ${prova.alvoNome}`,
-      `Página: ${prova.urlPagina} (HTTP ${prova.statusPagina})`,
-      `Quando: ${new Date(prova.coletadoEm).toLocaleString('pt-BR')}`,
-      prova.podePromover ? 'PARECER: pode promover neste recorte.' : 'PARECER: NÃO PROMOVER.',
-      prova.resumo,
-      '',
-    ];
-    ausentes.forEach((h: any, i: number) => {
-      const imp = fnImpactoHeader(h.nome, prova.alvoNome);
-      linhas.push(
-        `${i + 1}. ${h.nome} — AUSENTE`,
-        `   O que isso ocasiona: ${imp.ocasiona}`,
-        `   Como o atacante se aproveita: ${imp.atacante}`,
-        `   Desempenho: ${imp.desempenho}`,
-        `   Como corrigir: ${imp.corrigir}`,
-        '',
-      );
-    });
-    linhas.push('GET sem token:');
-    (prova.rotas ?? []).forEach((r: any) => {
-      linhas.push(`   ${r.caminho} → HTTP ${r.statusHttp} · ${r.leuDado ? 'LEU DADO (furo)' : 'não leu'} — ${r.detalhe}`);
-      if (r.leuDado && r.evidencia) {
-        linhas.push('   O que leu:');
-        String(r.evidencia).split('\n').forEach((l: string) => linhas.push(`      ${l}`));
-      }
-    });
-    return linhas.join('\n');
-  };
-
   const fnCopiar = async () => {
-    await navigator.clipboard.writeText(fnTextoRelatorio());
+    await navigator.clipboard.writeText(fnMontarRelatorio('Prova', prova));
   };
 
   return (
@@ -87,7 +56,7 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
           {prova && (
             <>
               <Button variant="outlined" startIcon={<CopyIcon />} onClick={fnCopiar}>
-                Copiar para o time
+                Copiar para a IA
               </Button>
               <Button variant="contained" color="secondary" startIcon={<ReportIcon />}
                 onClick={() => setRelatorioAberto(true)}>
@@ -182,7 +151,7 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
           {(prova.rotas ?? []).filter((r: any) => r.leuDado).length > 0 && (
             <Card sx={{ mb: 2, border: '2px solid #C6282833' }}>
               <CardContent>
-                <Typography sx={{ fontWeight: 800, mb: 1, color: '#C62828' }}>
+                <Typography sx={{ fontWeight: 800, mb: 1, color: 'error.main' }}>
                   O que conseguiu ler sem token
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -255,7 +224,7 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
         </>
       )}
 
-      <Dialog open={relatorioAberto} onClose={() => setRelatorioAberto(false)} maxWidth="md" fullWidth>
+      <Dialog open={relatorioAberto} onClose={() => setRelatorioAberto(false)} maxWidth="md" fullWidth className="relatorio-dialogo">
         <DialogTitle>
           Relatório da prova · {prova?.alvoNome}
         </DialogTitle>
@@ -263,7 +232,7 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
           {prova && <RelatorioProvaNavegador prova={prova} />}
         </DialogContent>
         <DialogActions>
-          <Button startIcon={<CopyIcon />} onClick={fnCopiar}>Copiar</Button>
+          <Button startIcon={<CopyIcon />} onClick={fnCopiar}>Copiar para a IA</Button>
           <Button startIcon={<PrintIcon />} onClick={() => window.print()}>Imprimir</Button>
           <Button onClick={() => setRelatorioAberto(false)}>Fechar</Button>
         </DialogActions>
@@ -273,6 +242,7 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
 }
 
 function RelatorioProvaNavegador({ prova }: { prova: any }) {
+  const cores = useCoresRelatorio();
   const ausentes = (prova.headers ?? []).filter((h: any) => !h.presente);
   const presentes = (prova.headers ?? []).filter((h: any) => h.presente);
   const furos = (prova.rotas ?? []).filter((r: any) => r.leuDado);
@@ -283,13 +253,14 @@ function RelatorioProvaNavegador({ prova }: { prova: any }) {
         <strong>{prova.podePromover ? 'Parecer: pode promover neste recorte. ' : 'Parecer: NÃO PROMOVER. '}</strong>
         {prova.resumo}
       </Alert>
+      <EntendaTeste tipo="Prova" conclusao={fnConclusao('Prova', prova)} />
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Página {prova.urlPagina} · HTTP {prova.statusPagina} ·{' '}
         {new Date(prova.coletadoEm).toLocaleString('pt-BR')}
       </Typography>
 
       {ausentes.length > 0 && (
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 1, color: '#C62828' }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 1, color: cores.erro }}>
           Problemas encontrados ({ausentes.length})
         </Typography>
       )}
@@ -297,7 +268,7 @@ function RelatorioProvaNavegador({ prova }: { prova: any }) {
       {ausentes.map((h: any) => {
         const imp = fnImpactoHeader(h.nome, prova.alvoNome);
         return (
-          <Card key={h.nome} sx={{ mb: 2, border: '1px solid #C6282833' }}>
+          <Card key={h.nome} sx={{ mb: 2, border: cores.borda(cores.erro) }}>
             <CardContent>
               <Typography sx={{ fontWeight: 800 }}>{h.nome}</Typography>
               <Chip size="small" color="error" label="Ausente" sx={{ mb: 1.5 }} />
@@ -344,11 +315,7 @@ function RelatorioProvaNavegador({ prova }: { prova: any }) {
             GET {r.caminho} → {r.statusHttp} {r.leuDado ? '· LEU DADO' : ''}
           </Typography>
           {r.leuDado && r.evidencia && (
-            <Box component="pre" sx={{
-              m: 0, mt: 0.5, p: 1.5, borderRadius: 1, overflow: 'auto', maxHeight: 220,
-              fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12,
-              whiteSpace: 'pre-wrap', bgcolor: '#1a1a1a', color: '#F5F5F5',
-            }}>
+            <Box component="pre" sx={{ maxHeight: 220, ...blocoEvidenciaSx, mt: 0.5 }}>
               {r.evidencia}
             </Box>
           )}
