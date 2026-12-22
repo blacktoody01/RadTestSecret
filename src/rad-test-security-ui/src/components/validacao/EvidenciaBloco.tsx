@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { ContentCopy as CopyIcon } from '@mui/icons-material';
+import { blocoEvidenciaSx } from '../../theme/coresRelatorio';
 
 /**
  * Evidência de uma prova (o que foi lido, já mascarado no servidor), em bloco monoespaçado
@@ -21,10 +22,7 @@ export function EvidenciaBloco({ texto, titulo = 'O que foi lido' }: { texto: st
           {copiado ? 'Copiado' : 'Copiar'}
         </Button>
       </Box>
-      <Box component="pre" sx={{
-        m: 0, p: 1.5, borderRadius: 1, bgcolor: 'rgba(0,0,0,0.04)', fontFamily: 'monospace', fontSize: 12,
-        maxHeight: 420, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-      }}>
+      <Box component="pre" sx={{ maxHeight: 420, ...blocoEvidenciaSx }}>
         {texto}
       </Box>
     </Box>

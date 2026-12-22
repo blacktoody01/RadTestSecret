@@ -21,8 +21,13 @@ public abstract class JobWorkerBase(IServiceScopeFactory aScopes, ILogger aLogge
     protected abstract TipoJob Tipo { get; }
     protected virtual int Concorrencia => 2;
     protected virtual TimeSpan IntervaloVazio => TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan IntervaloPulso = TimeSpan.FromSeconds(2);
 
-    /// <summary>Executa o job. Devolve o status final. Pode lançar: vira Falhar (retry).</summary>
+    /// <summary>
+    /// Executa o job. Devolve o status final. Pode lançar: vira Falhar (retry).
+    /// O token só dispara quando o usuário cancela (nunca na parada do host): o worker deve repassá-lo a toda
+    /// requisição e deixar a exceção de cancelamento subir, sem gravar resultado nem status.
+    /// </summary>
     protected abstract Task<StatusJob> ExecutarAsync(JobReserva aJob, IServiceProvider aScope, CancellationToken aCt);
 
     protected override async Task ExecuteAsync(CancellationToken aCt)
@@ -69,6 +74,10 @@ public abstract class JobWorkerBase(IServiceScopeFactory aScopes, ILogger aLogge
         using var escopo = aScopes.CreateScope();
         var fila = escopo.ServiceProvider.GetRequiredService<IJobQueue>();
         var ct = CancellationToken.None; // o job em voo termina mesmo com o host parando
+        var registro = escopo.ServiceProvider.GetRequiredService<CancelamentoRegistry>();
+        using var cts = registro.Registrar(aJob);
+        using var fimPulso = new CancellationTokenSource();
+        var pulso = Task.CompletedTask;
 
         // Live Ops: marca o job corrente para logs e requisições HTTP serem atribuídos a ele.
         var bus = escopo.ServiceProvider.GetService<LiveOpsBus>();
@@ -83,7 +92,13 @@ public abstract class JobWorkerBase(IServiceScopeFactory aScopes, ILogger aLogge
 
         try
         {
-            var status = await ExecutarAsync(aJob, escopo.ServiceProvider, ct);
+            // Cancelado entre a reserva e aqui: não chega a tocar no alvo.
+            if (!await fila.ManterReservaAsync(aJob, ct)) cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+            pulso = PulsarAsync(aJob, cts, fimPulso.Token);
+
+            var status = await ExecutarAsync(aJob, escopo.ServiceProvider, cts.Token);
+            if (cts.IsCancellationRequested) status = StatusJob.Cancelado;
             final = status.ToString();
             await fila.ConcluirAsync(aJob.Id, status, null, ct);
         }
@@ -92,11 +107,13 @@ public abstract class JobWorkerBase(IServiceScopeFactory aScopes, ILogger aLogge
             // O worker já chamou IJobQueue.ReagendarAsync; nada a concluir aqui.
             final = "Reagendado";
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (cts.IsCancellationRequested)
         {
-            // Lease expira sozinho e o reaper recoloca.
             final = "Cancelado";
-            aLogger.LogInformation("Job {Job} cancelado em execução.", aJob.Id);
+            aLogger.LogInformation("Job {Job} ({Tipo}) cancelado pelo usuário.", aJob.Id, aJob.Tipo);
+            if (ex is not OperationCanceledException)
+                aLogger.LogDebug(ex, "Job {Job}: exceção ao interromper.", aJob.Id);
+            await fila.ConcluirAsync(aJob.Id, StatusJob.Cancelado, null, ct);
         }
         catch (Exception ex)
         {
@@ -107,12 +124,36 @@ public abstract class JobWorkerBase(IServiceScopeFactory aScopes, ILogger aLogge
         }
         finally
         {
+            fimPulso.Cancel();
+            await pulso;
+            registro.Remover(aJob.Id);
             if (vivo is not null)
             {
                 bus!.JobFinalizado(vivo, final, erro);
                 LiveOpsContexto.Atual = null;
             }
             aVagas.Release();
+        }
+    }
+
+    /// <summary>Enquanto o job roda: renova o lease e percebe cancelamento feito por outra instância da API.</summary>
+    private async Task PulsarAsync(JobReserva aJob, CancellationTokenSource aCts, CancellationToken aFim)
+    {
+        LiveOpsContexto.Atual = null;
+        while (!aFim.IsCancellationRequested && !aCts.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(IntervaloPulso, aFim);
+                using var escopo = aScopes.CreateScope();
+                if (!await escopo.ServiceProvider.GetRequiredService<IJobQueue>().ManterReservaAsync(aJob, aFim))
+                    aCts.Cancel();
+            }
+            catch (Exception) when (aFim.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                aLogger.LogWarning(ex, "Job {Job}: não consegui renovar a reserva; tento de novo.", aJob.Id);
+            }
         }
     }
 

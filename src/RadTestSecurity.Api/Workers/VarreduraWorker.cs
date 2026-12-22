@@ -25,6 +25,7 @@ public class VarreduraWorker(
     {
         "Concluido" or "Abortado" => "Concluido",
         "Incompleto" => "Incompleto",
+        "Cancelado" => "Cancelado", // só o módulo foi cancelado: a varredura segue, sem contar a etapa como concluída
         _ => "Erro",
     };
     public static readonly List<string> VetoresDast = ["SQLi", "XSS", "CSRF", "JWT", "IDOR", "BizLogic", "PathTraversal", "Misconfig"];
@@ -74,13 +75,12 @@ public class VarreduraWorker(
             var soConfirmado = Fidelidade.Ligado(aConfig, Fidelidade.Veredito);
 
             var resultados = new List<ResultadoEtapa>();
-            var cancelado = false;
             var total = run.Etapas.Count;
 
             for (var i = 0; i < total; i++)
             {
                 var etapa = run.Etapas[i];
-                if (await repo.StatusAsync(aRunId) == "Cancelado") { cancelado = true; break; }
+                aCt.ThrowIfCancellationRequested();
                 await repo.AtualizarProgressoAsync(aRunId, Pct(i, 0, total), "Rodando", etapa.Tipo);
 
                 // 1) Dispara (Arquivos já foi disparado na criação, por causa do .zip)
@@ -104,19 +104,12 @@ public class VarreduraWorker(
                 // 2) Espera terminar
                 if (etapa.Status == "Rodando" && etapa.RunId is { } runModulo)
                 {
-                    var (statusFinal, foiCancelado) = await AguardarAsync(scope.ServiceProvider, repo, aRunId, etapa, runModulo, i, total, aCt);
-                    if (foiCancelado)
-                    {
-                        etapa.Status = "Cancelado";
-                        etapa.Resumo = "Varredura cancelada.";
-                        etapa.ConcluidoEm = DateTime.UtcNow;
-                        await repo.AtualizarEtapaAsync(etapa);
-                        cancelado = true;
-                        break;
-                    }
+                    var statusFinal = await AguardarAsync(repo, aRunId, etapa, runModulo, i, total, aCt);
 
                     // 3) Lê o resultado do módulo
-                    var (achados, resumo) = statusFinal == null
+                    var (achados, resumo) = statusFinal == "Cancelado"
+                        ? ([], $"A execução #{runModulo} deste módulo foi cancelada.")
+                        : statusFinal == null
                         ? ([], $"Tempo esgotado ({Limite(etapa.Tipo).TotalMinutes:0} min). A execução #{runModulo} continua no módulo.")
                         : await LerResultadoAsync(scope.ServiceProvider, repo, etapa.Tipo, runModulo, politica, mapaSeveridade);
                     if (soConfirmado) achados = ComConfianca(achados, Fidelidade.Ligado(aConfig, Fidelidade.Achados));
@@ -150,22 +143,8 @@ public class VarreduraWorker(
                 }
             }
 
-            if (cancelado)
-            {
-                foreach (var resto in run.Etapas.Where(e => e.Status is "Pendente" or "Rodando"))
-                {
-                    resto.Status = "Cancelado";
-                    resto.Resumo ??= "Não rodou: varredura cancelada.";
-                    resto.ConcluidoEm = DateTime.UtcNow;
-                    await repo.AtualizarEtapaAsync(resto);
-                }
-                run.Status = "Cancelado";
-                run.ResumoNarrativa = "Varredura cancelada antes do fim. Sem veredito.";
-                await repo.ConcluirAsync(run);
-                return;
-            }
-
             // 4) Veredito
+            aCt.ThrowIfCancellationRequested();
             var anterior = await repo.MotivosUltimaAprovadaAsync(alvo.Id, aRunId);
             var chavesAnteriores = anterior == null
                 ? null
@@ -173,6 +152,7 @@ public class VarreduraWorker(
 
             // Fecha o que estava aberto e não reapareceu (só nas etapas que rodaram de verdade)
             var etapasRodadas = resultados.Where(r => r.Status == "Concluido").Select(r => r.Tipo).ToList();
+            aCt.ThrowIfCancellationRequested();
             await achadoService.FecharAusentesAsync(alvo.Id, etapasRodadas, aRunId);
 
             var resultado = VereditoService.Avaliar(politica, resultados, excecoes, chavesAnteriores, DateTime.UtcNow, falsos, soConfirmado);
@@ -188,7 +168,16 @@ public class VarreduraWorker(
             aLogger.LogInformation("Varredura {Id} alvo {Alvo} versão {Versao}: {Veredito} (bloq={B} ress={R} aceitos={A})",
                 aRunId, alvo.Nome, run.Versao, run.Veredito, run.Bloqueios, run.Ressalvas, run.Aceitos);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception) when (aCt.IsCancellationRequested)
+        {
+            // Quem cancelou já parou o módulo que viu no banco; aqui garante o que foi disparado naquele instante.
+            var cancelamento = scope.ServiceProvider.GetRequiredService<ICancelamentoService>();
+            foreach (var etapa in run?.Etapas.Where(e => e.RunId != null) ?? [])
+                await cancelamento.CancelarAsync(CancelamentoService.TipoDaEtapa(etapa.Tipo), etapa.RunId!.Value, run!.IniciadoPorId);
+            await scope.ServiceProvider.GetRequiredService<IExecucaoRepository>().CancelarEtapasAsync(aRunId);
+            throw;
+        }
+        catch (Exception ex)
         {
             aLogger.LogError(ex, "Erro no VarreduraWorker RunId={RunId}", aRunId);
             if (run != null)
@@ -233,9 +222,9 @@ public class VarreduraWorker(
         };
     }
 
-    /// <summary>Devolve (status final do módulo, cancelado). Status null = tempo esgotado.</summary>
-    private async Task<(string? Status, bool Cancelado)> AguardarAsync(
-        IServiceProvider aSp, IVarreduraRepository aRepo, int aRunId, VarreduraEtapa aEtapa, int aRunModulo,
+    /// <summary>Devolve o status final do módulo. null = tempo esgotado.</summary>
+    private async Task<string?> AguardarAsync(
+        IVarreduraRepository aRepo, int aRunId, VarreduraEtapa aEtapa, int aRunModulo,
         int aIndice, int aTotal, CancellationToken aCt)
     {
         var limite = (aEtapa.IniciadoEm ?? DateTime.UtcNow) + Limite(aEtapa.Tipo);
@@ -243,25 +232,14 @@ public class VarreduraWorker(
         {
             aCt.ThrowIfCancellationRequested();
 
-            if (await aRepo.StatusAsync(aRunId) == "Cancelado")
-            {
-                try
-                {
-                    if (aEtapa.Tipo == "Dast") await aSp.GetRequiredService<IDastService>().CancelarAsync(aRunModulo);
-                    if (aEtapa.Tipo == "Carga") await aSp.GetRequiredService<ICargaService>().CancelarAsync(aRunModulo);
-                }
-                catch (Exception ex) { aLogger.LogWarning(ex, "Não consegui cancelar {Tipo} #{Id}", aEtapa.Tipo, aRunModulo); }
-                return (null, true);
-            }
-
             var st = await aRepo.StatusModuloAsync(aEtapa.Tipo, aRunModulo);
-            if (st == null) return ("Erro", false);
-            if (StatusFinais.Contains(st.Value.Status)) return (st.Value.Status, false);
+            if (st == null) return "Erro";
+            if (StatusFinais.Contains(st.Value.Status)) return st.Value.Status;
 
             await aRepo.AtualizarProgressoAsync(aRunId, Pct(aIndice, st.Value.Progresso, aTotal), "Rodando", aEtapa.Tipo);
             await Task.Delay(IntervaloConsulta, aCt);
         }
-        return (null, false);
+        return null;
     }
 
     // ============================================================

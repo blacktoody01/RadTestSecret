@@ -37,9 +37,4 @@ public class ExploracaoController(IExploracaoService aService) : BaseController
 
     [HttpGet("alvo/{alvoId:int}")]
     public async Task<IActionResult> Listar(int alvoId) => Ok(await aService.ListarPorAlvoAsync(alvoId));
-
-    [HttpPost("{id:int}/cancelar")]
-    [Authorize(Policy = "Analista")]
-    public async Task<IActionResult> Cancelar(int id) =>
-        await aService.CancelarAsync(id, UsuarioId) ? NoContent() : NotFound();
 }

@@ -107,6 +107,7 @@ public class ValidacaoJobWorker(
 
             await CruzarDastAsync(runRepo, alvo.Id, resultados, completo);
 
+            aCt.ThrowIfCancellationRequested();
             foreach (var item in resultados)
             {
                 item.RunValidacaoId = aRunId;
@@ -126,7 +127,7 @@ public class ValidacaoJobWorker(
                 "Validação {Id} alvo {Alvo}: leu={Ler} gravou={Gravar} expo={Expo} dast={Dast}",
                 aRunId, alvo.Nome, run.ConseguiuLer, run.ConseguiuGravar, run.Exposicoes, run.IndicadoresInjecao);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no ValidacaoJobWorker RunId={RunId}", aRunId);
             await runRepo.AtualizarProgressoValidacaoAsync(aRunId, 0, "Erro");
@@ -934,7 +935,7 @@ public class ValidacaoJobWorker(
             var corpo = await res.Content.ReadAsStringAsync(aCt);
             return ((int)res.StatusCode, corpo, VazouSql(corpo), res.Content.Headers.ContentType?.MediaType);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             return (0, ex.Message, false, null);
         }

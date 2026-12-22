@@ -12,6 +12,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { ScoreGauge } from '../components/shared/ScoreGauge';
 import { checkagemApi, playbookApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
@@ -151,6 +152,7 @@ export function CheckagemPage({ alvoId, alvoNome }: CheckagemPageProps) {
                     Relatório completo
                   </Button>
                 )}
+                <BotaoCancelar tipo="Check" run={runAtual ?? historico[0]} />
                 {runAtual?.status === 'Rodando' && (
                   <Box sx={{ width: '100%' }}>
                     <LinearProgress variant="determinate" value={runAtual.progresso} sx={{ height: 8, borderRadius: 2 }} />

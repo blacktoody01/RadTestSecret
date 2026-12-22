@@ -5,6 +5,7 @@ import {
 } from '@mui/material';
 import { ExpandMore as ExpandIcon, ExpandLess as CollapseIcon } from '@mui/icons-material';
 import { naoTestou } from './naoTestou';
+import { blocoEvidenciaSx, useCoresRelatorio } from '../../theme/coresRelatorio';
 
 export interface ResultadoSqli {
   id: number;
@@ -26,13 +27,6 @@ type Filtro = 'vulneraveis' | 'erros' | 'todos';
 
 const POR_PAGINA = [25, 50, 100];
 
-const impactoCor: Record<string, string> = {
-  Critical: '#C62828', High: '#E65100', Medium: '#F57F17', Low: '#0277BD', Info: '#4A5568',
-};
-const categoriaCor: Record<string, string> = {
-  UnionBased: '#B71C1C', BooleanBased: '#C62828', ErrorBased: '#D84315',
-  TimeBased: '#E65100', StackedQuery: '#880E4F', CommentInjection: '#4A148C',
-};
 const categoriaLabel: Record<string, string> = {
   UnionBased: 'Union-Based', BooleanBased: 'Boolean-Based', ErrorBased: 'Error-Based',
   TimeBased: 'Time-Based', StackedQuery: 'Stacked Query', CommentInjection: 'Comment Injection',
@@ -45,6 +39,7 @@ const ehErro = (r: ResultadoSqli) => naoTestou(r);
  * Abre nas vulneráveis (se houver) e só monta o detalhe da linha expandida.
  */
 export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resultados }: { resultados: ResultadoSqli[] }) {
+  const cores = useCoresRelatorio();
   const contagem = useMemo(() => ({
     vulneraveis: resultados.filter(r => r.conseguiu).length,
     erros: resultados.filter(ehErro).length,
@@ -107,7 +102,7 @@ export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resulta
             <TableBody>
               {visiveis.map(r => (
                 <Fragment key={r.id}>
-                  <TableRow hover sx={{ cursor: 'pointer', bgcolor: r.conseguiu ? alpha('#C62828', 0.04) : undefined }}
+                  <TableRow hover sx={{ cursor: 'pointer', bgcolor: r.conseguiu ? alpha(cores.erro, 0.06) : undefined }}
                     onClick={() => setAberta(a => (a === r.id ? null : r.id))}>
                     <TableCell>
                       <IconButton size="small">{aberta === r.id ? <CollapseIcon fontSize="small" /> : <ExpandIcon fontSize="small" />}</IconButton>
@@ -115,7 +110,7 @@ export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resulta
                     <TableCell>
                       <Chip size="small" label={categoriaLabel[r.categoria] || r.categoria} sx={{
                         fontWeight: 700, fontSize: 10,
-                        backgroundColor: alpha(categoriaCor[r.categoria] || '#666', 0.1), color: categoriaCor[r.categoria] || '#666',
+                        backgroundColor: alpha(cores.roxo, 0.12), color: cores.roxo,
                       }} />
                     </TableCell>
                     <TableCell sx={{ fontFamily: 'monospace', fontSize: 11 }}>{r.metodo} {r.rota}</TableCell>
@@ -123,7 +118,7 @@ export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resulta
                       <Typography variant="caption" title={r.payload} sx={{
                         fontFamily: 'monospace', fontSize: 11, maxWidth: 220, display: 'block',
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                        color: r.conseguiu ? '#C62828' : 'text.secondary',
+                        color: r.conseguiu ? cores.erro : 'text.secondary',
                       }}>
                         {r.payload}
                       </Typography>
@@ -131,7 +126,7 @@ export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resulta
                     <TableCell>
                       <Typography variant="caption" sx={{
                         fontWeight: 700,
-                        color: (r.statusHttp ?? 0) >= 500 ? '#C62828' : (r.statusHttp ?? 0) >= 400 ? '#E65100' : '#2E7D32',
+                        color: (r.statusHttp ?? 0) >= 500 ? cores.erro : (r.statusHttp ?? 0) >= 400 ? cores.sev.Medium : cores.ok,
                       }}>
                         {r.statusHttp ?? '—'}
                       </Typography>
@@ -140,7 +135,7 @@ export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resulta
                     <TableCell>
                       {(() => {
                         const naoTestado = naoTestou(r);
-                        const cor = r.conseguiu ? '#C62828' : naoTestado ? '#4A5568' : '#2E7D32';
+                        const cor = r.conseguiu ? cores.erro : naoTestado ? cores.neutro : cores.ok;
                         return (
                           <Chip size="small" label={r.conseguiu ? 'VULNERÁVEL' : naoTestado ? 'Não testado' : 'Seguro'}
                             title={naoTestado ? 'Não chegou a uma consulta: login (401), rota não casou (404), limite (429) ou sem resposta' : undefined} sx={{
@@ -151,29 +146,26 @@ export const TabelaResultadosSqli = memo(function TabelaResultadosSqli({ resulta
                     </TableCell>
                     <TableCell>
                       <Chip size="small" label={r.impacto} sx={{
-                        fontWeight: 700, fontSize: 10, color: impactoCor[r.impacto] ?? '#4A5568',
-                        border: `1px solid ${alpha(impactoCor[r.impacto] ?? '#4A5568', 0.3)}`,
+                        fontWeight: 700, fontSize: 10, bgcolor: 'transparent', color: cores.sev[r.impacto] ?? cores.neutro,
+                        border: `1px solid ${alpha(cores.sev[r.impacto] ?? cores.neutro, 0.4)}`,
                       }} />
                     </TableCell>
                   </TableRow>
                   {aberta === r.id && (
                     <TableRow>
-                      <TableCell colSpan={8} sx={{ p: 2, bgcolor: alpha(r.conseguiu ? '#C62828' : '#455A64', 0.03) }}>
+                      <TableCell colSpan={8} sx={{ p: 2, bgcolor: alpha(r.conseguiu ? cores.erro : cores.neutro, 0.05) }}>
                         <Typography variant="caption" sx={{ fontWeight: 700, mb: 0.5, display: 'block' }}>Detalhe:</Typography>
                         <Typography variant="body2" sx={{ mb: 1 }}>{r.detalhe}</Typography>
                         {r.recomendacao && (
                           <>
-                            <Typography variant="caption" sx={{ fontWeight: 700, mb: 0.5, display: 'block', color: '#E65100' }}>Recomendação:</Typography>
+                            <Typography variant="caption" sx={{ fontWeight: 700, mb: 0.5, display: 'block', color: cores.sev.Medium }}>Recomendação:</Typography>
                             <Typography variant="body2" sx={{ mb: 1 }}>{r.recomendacao}</Typography>
                           </>
                         )}
                         {r.evidencia && (
                           <>
                             <Typography variant="caption" sx={{ fontWeight: 700, mb: 0.5, display: 'block' }}>Evidência (resposta do servidor):</Typography>
-                            <Box sx={{
-                              p: 1.5, borderRadius: 1, bgcolor: 'rgba(0,0,0,0.04)', fontFamily: 'monospace', fontSize: 11,
-                              maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
-                            }}>
+                            <Box sx={{ maxHeight: 200, ...blocoEvidenciaSx, fontSize: 11 }}>
                               {r.evidencia}
                             </Box>
                           </>

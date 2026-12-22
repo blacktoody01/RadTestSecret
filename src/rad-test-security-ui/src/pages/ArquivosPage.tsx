@@ -14,6 +14,7 @@ import {
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { arquivosApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
 
@@ -239,6 +240,8 @@ export function ArquivosPage({ alvoId, alvoNome, alvoAmbiente, papel }: Arquivos
               <Typography sx={{ fontWeight: 700 }}>Run #{run.id}</Typography>
               {run.varrerSite && <Chip size="small" icon={<SiteIcon />} label="Site" />}
               {run.varrerCodigo && <Chip size="small" icon={<CodeIcon />} label={`${run.origemCodigo}: ${run.caminhoCodigo ?? ''}`} />}
+              <Box sx={{ flex: 1 }} />
+              <BotaoCancelar tipo="Arquivos" run={run} />
             </Stack>
 
             {emAndamento && (

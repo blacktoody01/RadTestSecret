@@ -50,9 +50,10 @@ public static class Semgrep
             {
                 await proc.WaitForExitAsync(limite.Token);
             }
-            catch (OperationCanceledException) when (!aCt.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
                 try { proc.Kill(entireProcessTree: true); } catch { /* já saiu */ }
+                aCt.ThrowIfCancellationRequested();
                 return ([], $"O Semgrep passou de {aTimeout.TotalMinutes:0} min e foi interrompido.");
             }
 

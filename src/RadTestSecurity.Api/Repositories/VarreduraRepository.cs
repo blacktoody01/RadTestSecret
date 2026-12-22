@@ -18,11 +18,9 @@ public interface IVarreduraRepository
     Task<int> CriarAsync(RunVarredura aRun, IEnumerable<VarreduraEtapa> aEtapas);
     Task<RunVarredura?> BuscarAsync(int aId);
     Task<List<RunVarredura>> ListarPorAlvoAsync(int aAlvoId, int aLimite = 20);
-    Task<string?> StatusAsync(int aId);
     Task AtualizarProgressoAsync(int aId, int aProgresso, string aStatus, string? aEtapaAtual);
     Task AtualizarEtapaAsync(VarreduraEtapa aEtapa);
     Task ConcluirAsync(RunVarredura aRun);
-    Task<bool> CancelarAsync(int aId);
     Task<string?> MotivosUltimaAprovadaAsync(int aAlvoId, int aExcetoId);
 
     Task<List<ExcecaoAchado>> ListarExcecoesAsync(int aAlvoId, bool aSoAtivas);
@@ -132,12 +130,6 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
         return runs;
     }
 
-    public async Task<string?> StatusAsync(int aId)
-    {
-        using var conn = Conn();
-        return await conn.ExecuteScalarAsync<string?>("SELECT Status FROM RunVarredura WHERE Id = @Id", new { Id = aId });
-    }
-
     public async Task AtualizarProgressoAsync(int aId, int aProgresso, string aStatus, string? aEtapaAtual)
     {
         using var conn = Conn();
@@ -163,21 +155,11 @@ public class VarreduraRepository(IConfiguration aConfiguration) : IVarreduraRepo
         using var conn = Conn();
         await conn.ExecuteAsync("""
             UPDATE RunVarredura SET
-                Status = CASE WHEN Status = 'Cancelado' THEN 'Cancelado' ELSE @Status END,
-                Progresso = 100, EtapaAtual = NULL,
+                Status = @Status, Progresso = 100, EtapaAtual = NULL,
                 Veredito = @Veredito, Bloqueios = @Bloqueios, Ressalvas = @Ressalvas, Aceitos = @Aceitos,
                 MotivosJson = @MotivosJson, ResumoNarrativa = @ResumoNarrativa, ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id
+            WHERE Id = @Id AND Status <> 'Cancelado'
             """, aRun);
-    }
-
-    public async Task<bool> CancelarAsync(int aId)
-    {
-        using var conn = Conn();
-        return await conn.ExecuteAsync("""
-            UPDATE RunVarredura SET Status = 'Cancelado', ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id AND Status IN ('Aguardando','Rodando')
-            """, new { Id = aId }) > 0;
     }
 
     public async Task<string?> MotivosUltimaAprovadaAsync(int aAlvoId, int aExcetoId)

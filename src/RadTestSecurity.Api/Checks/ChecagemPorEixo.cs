@@ -103,6 +103,7 @@ public static class ChecagemPorEixo
             for (var i = 0; i < aRegras.Count; i++)
             {
                 var linhas = await ExecutarAsync(aRegras[i], aAlvo, aRunCheckagemId, aCtx, aTemCredencial, Criar, aCt);
+                aCt.ThrowIfCancellationRequested();
                 // controle que engoliu a exceção do orçamento: o handler guardou, sobe aqui
                 if (handlers.Select(h => h.Esgotado).FirstOrDefault(e => e != null) is { } esgotou) throw esgotou;
 

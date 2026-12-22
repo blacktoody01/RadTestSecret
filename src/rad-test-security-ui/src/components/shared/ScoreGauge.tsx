@@ -1,4 +1,4 @@
-import { Box, Typography, useTheme, CircularProgress } from '@mui/material';
+import { Box, Typography, useTheme, CircularProgress, lighten } from '@mui/material';
 import SecurityIcon from '@mui/icons-material/Security';
 import SpeedIcon from '@mui/icons-material/Speed';
 
@@ -10,10 +10,11 @@ interface ScoreGaugeProps {
 
 export function ScoreGauge({ score, tipo, size = 120 }: ScoreGaugeProps) {
   const theme = useTheme();
-  const cor = score == null ? '#94A3B8'
+  const base = score == null ? '#94A3B8'
     : score >= 80 ? '#0B8F6E'
     : score >= 60 ? '#C47D00'
     : '#C62828';
+  const cor = theme.palette.mode === 'dark' ? lighten(base, 0.35) : base;
 
   const label = tipo === 'seguranca' ? 'Segurança' : 'Performance';
   const Icon  = tipo === 'seguranca' ? SecurityIcon : SpeedIcon;

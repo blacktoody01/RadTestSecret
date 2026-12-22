@@ -18,7 +18,14 @@ public interface IJobQueue
     Task ConcluirAsync(long aId, StatusJob aStatus, string? aErro, CancellationToken aCt);
     Task FalharAsync(long aId, string aErro, CancellationToken aCt);
     Task ReenfileirarVencidosAsync(CancellationToken aCt);
-    Task CancelarPorRunAsync(long aRunId, CancellationToken aCt);
+    /// <summary>Cancela o job da execução. O tipo é obrigatório: cada módulo tem a própria numeração de runs.</summary>
+    Task CancelarPorRunAsync(TipoJob aTipo, long aRunId, CancellationToken aCt);
+
+    /// <summary>
+    /// Pulso do job em execução: renova o lease (senão, passados 10 min, o reaper o entregaria a outro worker
+    /// em duplicidade) e devolve false se o job ou a execução dele foi cancelado ou apagado.
+    /// </summary>
+    Task<bool> ManterReservaAsync(JobReserva aJob, CancellationToken aCt);
 
     /// <summary>Fase 1.6: trava de 1 carga ativa por alvo.</summary>
     Task<bool> TemCargaAtivaAsync(int aAlvoId, long aExcetoId, CancellationToken aCt);
@@ -82,9 +89,15 @@ public sealed class JobRepository(IConfiguration aConfig) : IJobQueue
     public async Task FalharAsync(long aId, string aErro, CancellationToken aCt)
     {
         await using var conn = Conn();
-        await conn.ExecuteAsync(new CommandDefinition("dbo.Job_Falhar",
-            new { id = aId, erro = aErro.Length > 1000 ? aErro[..1000] : aErro },
-            commandType: CommandType.StoredProcedure, cancellationToken: aCt));
+        // Job_Falhar não olha o status: sem esta guarda, devolveria à fila um job que acabou de ser cancelado.
+        await conn.ExecuteAsync(new CommandDefinition("""
+            SET XACT_ABORT ON;
+            BEGIN TRAN;
+            IF EXISTS (SELECT 1 FROM dbo.Job WITH (UPDLOCK, HOLDLOCK) WHERE Id = @id AND Status = 'Rodando')
+                EXEC dbo.Job_Falhar @Id = @id, @Erro = @erro;
+            COMMIT;
+            """,
+            new { id = aId, erro = aErro.Length > 1000 ? aErro[..1000] : aErro }, cancellationToken: aCt));
     }
 
     public async Task ReenfileirarVencidosAsync(CancellationToken aCt)
@@ -94,12 +107,26 @@ public sealed class JobRepository(IConfiguration aConfig) : IJobQueue
             commandType: CommandType.StoredProcedure, cancellationToken: aCt));
     }
 
-    public async Task CancelarPorRunAsync(long aRunId, CancellationToken aCt)
+    public async Task CancelarPorRunAsync(TipoJob aTipo, long aRunId, CancellationToken aCt)
     {
         await using var conn = Conn();
-        await conn.ExecuteAsync(new CommandDefinition("dbo.Job_CancelarPorRun",
-            new { runId = aRunId }, commandType: CommandType.StoredProcedure,
-            cancellationToken: aCt));
+        await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE dbo.Job SET Status = 'Cancelado', ConcluidoEm = SYSUTCDATETIME(), LeaseAte = NULL
+             WHERE Tipo = @tipo AND RunId = @runId AND Status IN ('Aguardando','Rodando');
+            """, new { tipo = aTipo.ToString(), runId = aRunId }, cancellationToken: aCt));
+    }
+
+    public async Task<bool> ManterReservaAsync(JobReserva aJob, CancellationToken aCt)
+    {
+        await using var conn = Conn();
+        return await conn.ExecuteScalarAsync<bool>(new CommandDefinition($"""
+            UPDATE dbo.Job SET LeaseAte = DATEADD(MINUTE, @lease, SYSUTCDATETIME())
+             WHERE Id = @id AND Status = 'Rodando' AND LeaseAte < DATEADD(MINUTE, @lease - 2, SYSUTCDATETIME());
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.Job WHERE Id = @id AND Status <> 'Cancelado')
+                         AND (@runId IS NULL OR EXISTS
+                              (SELECT 1 FROM dbo.{ExecucaoRepository.Tabela(aJob.Tipo)} WHERE Id = @runId AND Status <> 'Cancelado'))
+                        THEN 1 ELSE 0 END;
+            """, new { id = aJob.Id, runId = aJob.RunId, lease = LeaseMinutos }, cancellationToken: aCt));
     }
 
     public async Task<bool> TemCargaAtivaAsync(int aAlvoId, long aExcetoId, CancellationToken aCt)

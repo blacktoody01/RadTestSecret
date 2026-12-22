@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Box, Card, CardContent, Typography, Button, Alert, Stack,
   Table, TableHead, TableRow, TableCell, TableBody, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions, Divider,
 } from '@mui/material';
 import {
-  TravelExplore as ExploreIcon, PlayArrow as PlayIcon,
+  TravelExplore as ExploreIcon, PlayArrow as PlayIcon, Stop as StopIcon,
   ContentCopy as CopyIcon, CheckCircle as OkIcon, Error as ErrIcon,
   Description as ReportIcon, Print as PrintIcon,
 } from '@mui/icons-material';
@@ -22,8 +22,13 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
   const [prova, setProva] = useState<any>(null);
   const [relatorioAberto, setRelatorioAberto] = useState(false);
 
+  const abortRef = useRef<AbortController | null>(null);
+
   const mutation = useMutation({
-    mutationFn: () => provaApi.navegador(alvoId!),
+    mutationFn: () => {
+      abortRef.current = new AbortController();
+      return provaApi.navegador(alvoId!, abortRef.current.signal);
+    },
     onSuccess: (res) => setProva(res.data),
   });
 
@@ -98,6 +103,11 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
           >
             {mutation.isPending ? 'Coletando…' : 'Rodar prova agora'}
           </Button>
+          {mutation.isPending && (
+            <Button variant="outlined" color="error" startIcon={<StopIcon />} onClick={() => abortRef.current?.abort()}>
+              Cancelar teste
+            </Button>
+          )}
         </Stack>
       </Box>
 
@@ -112,7 +122,10 @@ export function ProvaNavegadorPage({ alvoId, alvoNome }: ProvaNavegadorPageProps
         </Alert>
       )}
 
-      {mutation.isError && (
+      {mutation.isError && (mutation.error as any)?.code === 'ERR_CANCELED' && (
+        <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>Prova cancelada.</Alert>
+      )}
+      {mutation.isError && (mutation.error as any)?.code !== 'ERR_CANCELED' && (
         <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
           {(mutation.error as any)?.response?.data?.erro ?? 'Falha ao coletar. Confira se o alvo está no ar.'}
         </Alert>

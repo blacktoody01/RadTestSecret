@@ -178,6 +178,7 @@ public class SqliLabWorker(
                     var resultado = referencia == null
                         ? SemReferencia(alvoInj, payload)
                         : await TestarPayloadAsync(http, alvoInj, payload, referencia, bearerToken, aCt);
+                    aCt.ThrowIfCancellationRequested(); // prova interrompida no meio não vira resultado
                     resultados.Add(resultado);
                     resultado.RunSqliLabId = aRunId;
 
@@ -204,11 +205,7 @@ public class SqliLabWorker(
                 "SQLi Lab #{RunId} concluído: {Vuln} vulneráveis, {Seg} seguros, {Err} erros",
                 aRunId, run.Vulneraveis, run.Seguros, run.Erros);
         }
-        catch (OperationCanceledException)
-        {
-            await runRepo.AtualizarProgressoSqliLabAsync(aRunId, 0, "Cancelado");
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no SQLi Lab #{RunId}", aRunId);
             try
@@ -356,7 +353,7 @@ public class SqliLabWorker(
         {
             using var response = await aHttp.SendAsync(request, aCt);
             var corpo = "";
-            try { corpo = await response.Content.ReadAsStringAsync(aCt); } catch { /* corpo vazio */ }
+            try { corpo = await response.Content.ReadAsStringAsync(aCt); } catch when (!aCt.IsCancellationRequested) { /* corpo vazio */ }
             return new RespostaHttp((int)response.StatusCode, corpo, (int)sw.ElapsedMilliseconds);
         }
         catch (TaskCanceledException) when (!aCt.IsCancellationRequested)

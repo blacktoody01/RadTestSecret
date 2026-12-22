@@ -7,13 +7,14 @@ import {
   DialogActions, Switch, FormControlLabel, Collapse, Tooltip,
 } from '@mui/material';
 import {
-  RocketLaunch as RocketIcon, PlayArrow as PlayIcon, Stop as StopIcon,
+  RocketLaunch as RocketIcon, PlayArrow as PlayIcon,
   GppBad as BadIcon, WarningAmber as WarnIcon, CheckCircle as OkIcon,
   FolderOpen as FolderIcon, UploadFile as UploadIcon, Block as NoneIcon,
   Tune as TuneIcon, OpenInNew as OpenIcon, VerifiedUser as AcceptIcon, Description as ReportIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { ConfirmacaoDialog } from '../components/shared/ConfirmacaoDialog';
 import { varreduraApi, arquivosApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
@@ -128,11 +129,6 @@ export function VarreduraPage({ alvoId, alvoNome, alvoAmbiente, papel }: Varredu
     },
   });
 
-  const cancelar = useMutation({
-    mutationFn: (id: number) => varreduraApi.cancelar(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['varredura-run', runAtivo] }),
-  });
-
   const revogar = useMutation({
     mutationFn: (id: number) => varreduraApi.revogarExcecao(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['varredura-excecoes', alvoId] }),
@@ -168,10 +164,7 @@ export function VarreduraPage({ alvoId, alvoNome, alvoAmbiente, papel }: Varredu
         </Box>
         <Stack direction="row" spacing={1}>
           {run && emAndamento && podeRodar && (
-            <Button variant="outlined" color="error" startIcon={<StopIcon />} disabled={cancelar.isPending}
-              onClick={() => cancelar.mutate(run.id)}>
-              Cancelar
-            </Button>
+            <BotaoCancelar tipo="Varredura" run={run} />
           )}
           <Button variant="contained" startIcon={<PlayIcon />} disabled={!podeIniciar || emAndamento}
             onClick={() => setConfirmar(true)}

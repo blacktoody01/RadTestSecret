@@ -447,7 +447,6 @@ public interface IDastService
     Task<int> IniciarDastAsync(Dtos.IniciarDastDto aDto, int aUsuarioId);
     Task<Dtos.RunDastDto?> BuscarAsync(int aId);
     Task<List<Dtos.RunDastDto>> ListarPorAlvoAsync(int aAlvoId);
-    Task<bool> CancelarAsync(int aId);
 }
 
 public class DastService(
@@ -545,12 +544,6 @@ public class DastService(
         return runs.Select(r => MapToDto(r, alvo?.Nome ?? "")).ToList();
     }
 
-    public async Task<bool> CancelarAsync(int aId)
-    {
-        await aRunRepo.AtualizarProgressoDastAsync(aId, 0, "Cancelado");
-        return true;
-    }
-
     private static Dtos.RunDastDto MapToDto(RunDast aRun, string aAlvoNome)
     {
         var vetores = aRun.VetoresSolicitados != null
@@ -575,7 +568,6 @@ public interface ICargaService
     Task<int> IniciarCargaAsync(Dtos.IniciarCargaDto aDto, int aUsuarioId);
     Task<Dtos.RunCargaDto?> BuscarAsync(int aId);
     Task<List<Dtos.RunCargaDto>> ListarPorAlvoAsync(int aAlvoId);
-    Task<bool> CancelarAsync(int aId);
 }
 
 public class CargaService(
@@ -659,12 +651,6 @@ public class CargaService(
         var alvo = await aAlvoRepo.BuscarPorIdAsync(aAlvoId);
         var runs = await aRunRepo.ListarCargaPorAlvoAsync(aAlvoId);
         return runs.Select(r => MapToDto(r, alvo?.Nome ?? "")).ToList();
-    }
-
-    public async Task<bool> CancelarAsync(int aId)
-    {
-        await aRunRepo.AtualizarProgressoCargaAsync(aId, 0, "Cancelado");
-        return true;
     }
 
     private static Dtos.RunCargaDto MapToDto(RunCarga aRun, string aAlvoNome) =>

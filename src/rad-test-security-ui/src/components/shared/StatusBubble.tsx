@@ -26,6 +26,10 @@ const statusConfig: Record<string, { color: string; bg: string; icon: React.Reac
   Abortado:  { color: '#8D522B', bg: '#FFF0E6', icon: <WarningAmberIcon sx={{ fontSize: 14 }} />, label: 'Abortado' },
   Pulado:    { color: '#4A5568', bg: '#F0F4F8', icon: <InfoIcon sx={{ fontSize: 14 }} />,         label: 'Pulado' },
   Info:      { color: '#0277BD', bg: '#E6F2FF', icon: <InfoIcon sx={{ fontSize: 14 }} />,         label: 'Info' },
+  NaoAplicavel: { color: '#4A5568', bg: '#F0F4F8', icon: <InfoIcon sx={{ fontSize: 14 }} />,     label: 'Não se aplica' },
+  Incompleto: { color: '#C47D00', bg: '#FFF8E6', icon: <WarningAmberIcon sx={{ fontSize: 14 }} />, label: 'Incompleto' },
+  Pulada:    { color: '#4A5568', bg: '#F0F4F8', icon: <InfoIcon sx={{ fontSize: 14 }} />,         label: 'Pulada' },
+  Pendente:  { color: '#4A5568', bg: '#F0F4F8', icon: <PauseCircleIcon sx={{ fontSize: 14 }} />,  label: 'Pendente' },
   // Severidades DAST
   Critical:  { color: '#FFFFFF', bg: '#7B1FA2', icon: <ErrorIcon sx={{ fontSize: 14 }} />,        label: 'Critical' },
   High:      { color: '#FFFFFF', bg: '#C62828', icon: <ErrorIcon sx={{ fontSize: 14 }} />,        label: 'High' },
@@ -38,7 +42,7 @@ export function StatusBubble({ status, size = 'small', showIcon = true }: Status
   const escuro = useTheme().palette.mode === 'dark';
   // No tema Kali o fundo pastel claro some no preto: vira um fundo translúcido da própria cor.
   const cfg = !escuro ? base
-    : base.color === '#FFFFFF' ? { ...base, bg: alpha(base.bg, 0.85) }
+    : base.color === '#FFFFFF' ? { ...base, bg: alpha(base.bg, 0.72) }
     : { ...base, color: lighten(base.color, 0.35), bg: alpha(base.color, 0.16) };
   return (
     <Chip

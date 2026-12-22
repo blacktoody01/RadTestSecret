@@ -18,7 +18,6 @@ public interface IExploracaoService
     Task<int> IniciarAsync(IniciarExploracaoForm aForm, int aUsuarioId, string? aPapel);
     Task<RunExploracao?> BuscarAsync(int aId);
     Task<List<RunExploracao>> ListarPorAlvoAsync(int aAlvoId);
-    Task<bool> CancelarAsync(int aId, int aUsuarioId);
     Task ExecutarAsync(int aRunId, CancellationToken aCt);
 }
 
@@ -60,17 +59,6 @@ public class ExploracaoService(
     public Task<RunExploracao?> BuscarAsync(int aId) => aRepo.BuscarAsync(aId);
     public Task<List<RunExploracao>> ListarPorAlvoAsync(int aAlvoId) => aRepo.ListarPorAlvoAsync(aAlvoId);
 
-    public async Task<bool> CancelarAsync(int aId, int aUsuarioId)
-    {
-        var ok = await aRepo.CancelarAsync(aId);
-        if (ok)
-            await aAuditRepo.RegistrarAsync(new AuditLog
-            {
-                UsuarioId = aUsuarioId, Acao = "CancelarExploracao", RunId = aId, RunTipo = "Exploracao",
-            });
-        return ok;
-    }
-
     // ─── Execução ───────────────────────────────────────────────
 
     public async Task ExecutarAsync(int aRunId, CancellationToken aCt)
@@ -102,9 +90,9 @@ public class ExploracaoService(
         {
             foreach (var achado in achadosSegredo.Take(5))
             {
-                if (aCt.IsCancellationRequested) break;
+                aCt.ThrowIfCancellationRequested();
                 var caminho = achado.Chave.Split('|')[^1];
-                var resp = await ConsultasRede.GetAsync(UrlDe(baseUrl, caminho));
+                var resp = await ConsultasRede.GetAsync(UrlDe(baseUrl, caminho), aCt);
                 var ok = resp.Status == HttpStatusCode.OK && resp.Corpo.Length > 0;
                 var extraidos = ok ? ExtratorSegredos.Extrair(resp.Corpo) : [];
 
@@ -152,8 +140,8 @@ public class ExploracaoService(
                 else
                 {
                     var token = ForjadorJwt.Forjar(segredoReal);
-                    var semToken = await ConsultasRede.GetAsync(UrlDe(baseUrl, rota.Caminho));
-                    var comToken = await ConsultasRede.GetAsync(UrlDe(baseUrl, rota.Caminho), TimeSpan.FromSeconds(10), token);
+                    var semToken = await ConsultasRede.GetAsync(UrlDe(baseUrl, rota.Caminho), aCt);
+                    var comToken = await ConsultasRede.GetAsync(UrlDe(baseUrl, rota.Caminho), aCt, aBearer: token);
 
                     var passou = semToken.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                         && comToken.Status == HttpStatusCode.OK;
@@ -188,11 +176,11 @@ public class ExploracaoService(
             {
                 var caminho = idor.Chave[(idor.Chave.IndexOf("GET ", StringComparison.Ordinal) + 4)..].Trim();
                 var lidos = 0;
-                for (var id = 1; id <= 15 && !aCt.IsCancellationRequested; id++)
+                for (var id = 1; id <= 15; id++)
                 {
                     var alvoId = System.Text.RegularExpressions.Regex.Replace(caminho, @"\d+(?=/|$)", id.ToString());
                     if (alvoId == caminho && id > 1) break;
-                    var resp = await ConsultasRede.GetAsync(baseUrl.TrimEnd('/') + alvoId, TimeSpan.FromSeconds(6), null);
+                    var resp = await ConsultasRede.GetAsync(baseUrl.TrimEnd('/') + alvoId, aCt, TimeSpan.FromSeconds(6));
                     if (resp.Status == HttpStatusCode.OK && resp.Corpo.Length > 2) lidos++;
                 }
                 passos.Add(new ExploracaoPasso
@@ -251,7 +239,7 @@ public class ExploracaoService(
             else
             {
                 var caminho = painel.Chave.Split('|')[0];
-                var resp = await ConsultasRede.GetAsync(UrlDe(baseUrl, caminho), TimeSpan.FromSeconds(10), null);
+                var resp = await ConsultasRede.GetAsync(UrlDe(baseUrl, caminho), aCt);
                 var aberto = resp.Status == HttpStatusCode.OK && resp.Corpo.Length > 200;
                 passos.Add(new ExploracaoPasso
                 {

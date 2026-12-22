@@ -13,6 +13,7 @@ import { EvidenciaBloco } from '../components/validacao/EvidenciaBloco';
 import { CartaoFuzzing, ehFuzzing } from '../components/validacao/CartaoFuzzing';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { ConfirmacaoDialog } from '../components/shared/ConfirmacaoDialog';
 import { validacaoApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
@@ -131,10 +132,13 @@ export function ValidacaoPage({ alvoId, alvoNome, alvoAmbiente }: ValidacaoPageP
                 <StatusBubble status={run.status} size="medium" />
                 <Typography sx={{ fontWeight: 700 }}>Run #{run.id}</Typography>
               </Stack>
-              <Button variant="outlined" startIcon={<ReportIcon />}
-                onClick={() => navigate(`/historico/relatorio/Validacao/${run.id}`)}>
-                Relatório completo
-              </Button>
+              <Stack direction="row" spacing={1}>
+                <BotaoCancelar tipo="Validacao" run={run} />
+                <Button variant="outlined" startIcon={<ReportIcon />}
+                  onClick={() => navigate(`/historico/relatorio/Validacao/${run.id}`)}>
+                  Relatório completo
+                </Button>
+              </Stack>
             </Box>
 
             {(run.status === 'Rodando' || run.status === 'Aguardando') && (

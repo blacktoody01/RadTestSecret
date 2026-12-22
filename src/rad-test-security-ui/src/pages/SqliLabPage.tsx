@@ -14,6 +14,7 @@ import {
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { ConfirmacaoDialog } from '../components/shared/ConfirmacaoDialog';
 import { sqliLabApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
@@ -264,10 +265,13 @@ export function SqliLabPage({ alvoId, alvoNome, alvoAmbiente }: SqliLabPageProps
                   color: run.modo === 'Insert' ? '#C62828' : '#E65100',
                 }} />
               </Stack>
-              <Button variant="outlined" startIcon={<ReportIcon />}
-                onClick={() => navigate(`/historico/relatorio/SqliLab/${run.id}`)}>
-                Relatório completo
-              </Button>
+              <Stack direction="row" spacing={1}>
+                <BotaoCancelar tipo="SqliLab" run={run} />
+                <Button variant="outlined" startIcon={<ReportIcon />}
+                  onClick={() => navigate(`/historico/relatorio/SqliLab/${run.id}`)}>
+                  Relatório completo
+                </Button>
+              </Stack>
             </Box>
 
             {(run.status === 'Rodando' || run.status === 'Aguardando') && (

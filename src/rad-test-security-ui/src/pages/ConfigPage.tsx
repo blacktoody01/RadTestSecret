@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, Button, Grid, Alert, Chip,
   Switch, FormControlLabel, Divider, CircularProgress,
+  Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material';
 import {
   Settings as SettingsIcon, Save as SaveIcon, Public as PublicIcon,
-  NetworkCheck as NetworkCheckIcon,
+  NetworkCheck as NetworkCheckIcon, DeleteSweep as ResetIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { configApi, type ProxySaida, type TesteProxy } from '../api/apiClient';
+import { configApi, execucaoApi, type ProxySaida, type TesteProxy } from '../api/apiClient';
 
 interface ConfigPageProps {
   papel?: string;
@@ -115,7 +116,93 @@ export function ConfigPage({ papel }: ConfigPageProps) {
           </Grid>
         </CardContent>
       </Card>
+
+      {ehAdmin && <ResetarTestesCard />}
     </Box>
+  );
+}
+
+// ============================================================
+// Resetar testes: apaga os registros de todos os módulos
+// ============================================================
+
+const PALAVRA_RESET = 'RESETAR';
+
+function ResetarTestesCard() {
+  const qc = useQueryClient();
+  const [aberto, setAberto] = useState(false);
+  const [edtConfirmacao, setEdtConfirmacao] = useState('');
+
+  const resetar = useMutation({
+    mutationFn: () => execucaoApi.resetar(edtConfirmacao).then(r => r.data),
+    onSuccess: () => {
+      // As telas lembram a última execução aberta; ela não existe mais.
+      Object.keys(sessionStorage).filter(k => k.startsWith('rts_run_')).forEach(k => sessionStorage.removeItem(k));
+      qc.removeQueries({ type: 'inactive' });
+      qc.invalidateQueries();
+      setAberto(false);
+    },
+  });
+
+  const fnAbrir = () => { resetar.reset(); setEdtConfirmacao(''); setAberto(true); };
+
+  return (
+    <Card sx={{ mt: 3, border: '1px solid', borderColor: 'error.main' }}>
+      <CardContent>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+          <ResetIcon color="error" fontSize="small" />
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Resetar testes</Typography>
+        </Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Apaga os registros de teste de todos os módulos e deixa o sistema como novo para testar.
+          Os <strong>alvos e as rotas cadastradas continuam</strong>, assim como usuários, configurações,
+          playbooks, políticas e exceções aceitas.
+        </Typography>
+        {resetar.isSuccess && (
+          <Alert severity="success" sx={{ mb: 2, borderRadius: 2 }}>
+            Testes resetados: {resetar.data.total.toLocaleString('pt-BR')} registro(s) apagado(s).
+          </Alert>
+        )}
+        <Button variant="outlined" color="error" startIcon={<ResetIcon />} onClick={fnAbrir}>
+          Resetar testes
+        </Button>
+      </CardContent>
+
+      <Dialog open={aberto} onClose={() => !resetar.isPending && setAberto(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Resetar todos os testes?</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
+            Não dá para desfazer. Testes em andamento serão cancelados.
+          </Alert>
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            Serão apagados, de <strong>todos os alvos</strong>: execuções e resultados de varredura, checagem, DAST,
+            carga, validação, SQLi Lab, arquivos, recon e exploração, a lista de achados (com as marcações de falso
+            positivo e risco aceito feitas neles), as evidências e a fila.
+          </Typography>
+          <TextField
+            fullWidth autoFocus
+            label={`Digite ${PALAVRA_RESET} para confirmar`}
+            value={edtConfirmacao}
+            disabled={resetar.isPending}
+            onChange={(e) => setEdtConfirmacao(e.target.value.trim().toUpperCase())}
+          />
+          {resetar.isError && (
+            <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
+              {(resetar.error as any)?.response?.data?.erro ?? 'O servidor não confirmou o reset. Confira o histórico antes de tentar de novo.'}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button variant="outlined" disabled={resetar.isPending} onClick={() => setAberto(false)}>Voltar</Button>
+          <Button variant="contained" color="error"
+            startIcon={resetar.isPending ? <CircularProgress size={16} color="inherit" /> : <ResetIcon />}
+            disabled={edtConfirmacao !== PALAVRA_RESET || resetar.isPending}
+            onClick={() => resetar.mutate()}>
+            {resetar.isPending ? 'Parando e apagando…' : 'Apagar tudo'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Card>
   );
 }
 

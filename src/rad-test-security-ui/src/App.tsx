@@ -1,12 +1,13 @@
 import { useState, useEffect, createContext, useContext } from 'react';
 import {
-  ThemeProvider, CssBaseline, Box, AppBar, Toolbar,
+  ThemeProvider, CssBaseline, GlobalStyles, Box, AppBar, Toolbar,
   Typography, IconButton, Tooltip, Avatar, Menu, MenuItem, Divider,
 } from '@mui/material';
 import {
   LightMode as LightIcon, DarkMode as DarkIcon,
   Notifications as NotifIcon, Logout as LogoutIcon,
 } from '@mui/icons-material';
+import { flushSync } from 'react-dom';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { lightTheme, darkTheme, kali } from './theme/radTheme';
@@ -70,10 +71,37 @@ function fnUsuarioDoToken(): AuthUsuario | null {
   };
 }
 
+// Papel é branco: ao imprimir somem menu e barra, e o que está recolhido aparece inteiro.
+const estiloImpressao = {
+  '@media print': {
+    'html, body, #root': { height: 'auto', background: '#FFFFFF !important' },
+    '.MuiCollapse-root': { height: 'auto !important', visibility: 'visible !important' },
+    '.MuiCard-root': { boxShadow: 'none !important' },
+    // Relatório aberto em diálogo: imprime só ele, sem cortar na altura da tela.
+    'body:has(.relatorio-dialogo) #root': { display: 'none' },
+    '.relatorio-dialogo, .relatorio-dialogo .MuiDialog-container': { position: 'static !important', height: 'auto !important' },
+    '.relatorio-dialogo .MuiDialog-paper': { maxHeight: 'none !important', margin: 0, boxShadow: 'none' },
+    '.relatorio-dialogo .MuiDialogContent-root': { overflow: 'visible' },
+    '.relatorio-dialogo .MuiDialogActions-root, .relatorio-dialogo .MuiBackdrop-root': { display: 'none' },
+  },
+} as const;
+
 function AppLayout() {
   // Tema Kali (escuro) é o padrão; a escolha fica salva no navegador.
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rts_tema') !== 'claro');
   useEffect(() => { localStorage.setItem('rts_tema', darkMode ? 'kali' : 'claro'); }, [darkMode]);
+  // O PDF sai sempre no tema claro; flushSync porque o navegador captura a página logo após o evento.
+  const [imprimindo, setImprimindo] = useState(false);
+  useEffect(() => {
+    const fnAntes = () => flushSync(() => setImprimindo(true));
+    const fnDepois = () => setImprimindo(false);
+    window.addEventListener('beforeprint', fnAntes);
+    window.addEventListener('afterprint', fnDepois);
+    return () => {
+      window.removeEventListener('beforeprint', fnAntes);
+      window.removeEventListener('afterprint', fnDepois);
+    };
+  }, []);
   const [alvoId, setAlvoId] = useState<number | null>(() => {
     const saved = sessionStorage.getItem('rts_alvo');
     return saved ? Number(saved) : null;
@@ -88,7 +116,7 @@ function AppLayout() {
   });
 
   const alvoAtual = alvos?.find(a => a.id === alvoId);
-  const theme = darkMode ? darkTheme : lightTheme;
+  const theme = darkMode && !imprimindo ? darkTheme : lightTheme;
 
   const fnTrocarAlvo = (id: number) => {
     setAlvoId(id);
@@ -98,14 +126,18 @@ function AppLayout() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <GlobalStyles styles={estiloImpressao} />
       <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-        <Sidebar
-          alvos={alvos ?? []}
-          alvoSelecionadoId={alvoId}
-          onAlvoChange={fnTrocarAlvo}
-        />
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', ml: '280px' }}>
+        <Box sx={{ displayPrint: 'none' }}>
+          <Sidebar
+            alvos={alvos ?? []}
+            alvoSelecionadoId={alvoId}
+            onAlvoChange={fnTrocarAlvo}
+          />
+        </Box>
+        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, ml: '280px', '@media print': { ml: 0 } }}>
           <AppBar position="sticky" elevation={0} sx={{
+            displayPrint: 'none',
             background: theme.palette.mode === 'dark' ? kali.panelHead : '#fff',
             borderBottom: `1px solid ${theme.palette.mode === 'dark' ? kali.line : 'rgba(0,76,153,0.08)'}`,
             color: 'text.primary',

@@ -122,7 +122,7 @@ export const darkTheme = createTheme({
       styleOverrides: {
         body: { background: kali.bg, color: kali.text },
         '::-webkit-scrollbar-thumb': { background: '#1F2A3A' },
-        '::selection': { background: 'rgba(54,123,240,0.45)' },
+        '::selection': { background: 'rgba(54,123,240,0.45)', color: '#FFFFFF' },
       },
     },
     MuiPaper: {
@@ -156,7 +156,7 @@ export const darkTheme = createTheme({
     MuiTableCell: {
       styleOverrides: {
         root: { borderBottom: '1px solid #121922' },
-        head: { color: kali.dim, textTransform: 'uppercase', fontSize: 11, letterSpacing: '1px' },
+        head: { color: '#8B95A3', textTransform: 'uppercase', fontSize: 11, letterSpacing: '1px' },
       },
     },
     MuiAppBar: {

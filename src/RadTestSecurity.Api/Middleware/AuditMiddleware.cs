@@ -60,13 +60,13 @@ public class AuditMiddleware(RequestDelegate aNext, ILogger<AuditMiddleware> aLo
     private static string InferirAcao(string aMetodo, string aPath)
     {
         if (aPath.Contains("/auth/login", StringComparison.OrdinalIgnoreCase)) return "Login";
+        if (aPath.EndsWith("/execucoes/resetar", StringComparison.OrdinalIgnoreCase)) return "ResetarTestes";
+        if (aPath.StartsWith("/api/execucoes/", StringComparison.OrdinalIgnoreCase)) return "CancelarTeste";
         if (aPath.Contains("/checkagens", StringComparison.OrdinalIgnoreCase)) return "IniciarCheckagem";
         if (aPath.Contains("/dast", StringComparison.OrdinalIgnoreCase) && aMetodo == "POST") return "IniciarDast";
-        if (aPath.Contains("/dast", StringComparison.OrdinalIgnoreCase) && aMetodo == "DELETE") return "CancelarDast";
         if (aPath.Contains("/carga", StringComparison.OrdinalIgnoreCase) && aMetodo == "POST") return "IniciarCarga";
         if (aPath.Contains("/validacoes", StringComparison.OrdinalIgnoreCase) && aMetodo == "POST") return "IniciarValidacao";
         if (aPath.Contains("/provas", StringComparison.OrdinalIgnoreCase) && aMetodo == "POST") return "ProvaNavegador";
-        if (aPath.Contains("/carga", StringComparison.OrdinalIgnoreCase) && aMetodo == "DELETE") return "CancelarCarga";
         if (aPath.Contains("/alvos", StringComparison.OrdinalIgnoreCase) && aMetodo == "POST") return "CriarAlvo";
         if (aPath.Contains("/alvos", StringComparison.OrdinalIgnoreCase) && aMetodo == "PUT") return "AtualizarAlvo";
         if (aPath.Contains("/alvos", StringComparison.OrdinalIgnoreCase) && aMetodo == "DELETE") return "DesativarAlvo";

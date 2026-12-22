@@ -8,11 +8,12 @@ import {
   alpha, Tooltip, TextField, MenuItem,
 } from '@mui/material';
 import {
-  BugReport as BugIcon, PlayArrow as PlayIcon, Stop as StopIcon,
+  BugReport as BugIcon, PlayArrow as PlayIcon,
   Assessment as ReportIcon, TravelExplore as ExploreIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { alvoApi, dastApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
 
@@ -272,12 +273,7 @@ export function DastPage({ alvoId, alvoNome, alvoAmbiente }: DastPageProps) {
                   onClick={() => navigate(`/historico/relatorio/Dast/${runAtual.id}`)}>
                   Relatório completo
                 </Button>
-                {runAtual.status === 'Rodando' && (
-                  <Button size="small" color="error" startIcon={<StopIcon />}
-                    onClick={() => dastApi.cancelar(runAtual.id)}>
-                    Cancelar
-                  </Button>
-                )}
+                <BotaoCancelar tipo="Dast" run={runAtual} />
               </Box>
             </Box>
             {(runAtual.status === 'Rodando' || runAtual.status === 'Aguardando') && (

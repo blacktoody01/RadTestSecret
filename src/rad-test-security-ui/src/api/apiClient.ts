@@ -66,14 +66,23 @@ export const dastApi = {
   iniciar:      (dto: unknown) => apiClient.post('/api/dast', dto),
   buscar:       (id: number)   => apiClient.get(`/api/dast/${id}`),
   listarAlvo:   (alvoId: number) => apiClient.get(`/api/dast/alvo/${alvoId}`),
-  cancelar:     (id: number)   => apiClient.delete(`/api/dast/${id}/cancelar`),
 };
 
 export const cargaApi = {
   iniciar:      (dto: unknown) => apiClient.post('/api/carga', dto),
   buscar:       (id: number)   => apiClient.get(`/api/carga/${id}`),
   listarAlvo:   (alvoId: number) => apiClient.get(`/api/carga/alvo/${alvoId}`),
-  cancelar:     (id: number)   => apiClient.delete(`/api/carga/${id}/cancelar`),
+};
+
+// Nomes iguais aos do TipoJob da API
+export type TipoExecucao =
+  'Check' | 'Dast' | 'Carga' | 'Validacao' | 'SqliLab' | 'Arquivos' | 'Varredura' | 'Recon' | 'Exploracao';
+
+export const execucaoApi = {
+  cancelar: (tipo: TipoExecucao, runId: number) => apiClient.post(`/api/execucoes/${tipo}/${runId}/cancelar`),
+  // Espera os testes em andamento pararem e apaga em massa: precisa de mais tempo que o padrão
+  resetar: (confirmacao: string) =>
+    apiClient.post<{ total: number; apagados: Record<string, number> }>('/api/execucoes/resetar', { confirmacao }, { timeout: 660000 }),
 };
 
 export const dashboardApi = {
@@ -87,7 +96,7 @@ export const playbookApi = {
 };
 
 export const provaApi = {
-  navegador: (alvoId: number) => apiClient.post('/api/provas/navegador', { alvoId }),
+  navegador: (alvoId: number, signal?: AbortSignal) => apiClient.post('/api/provas/navegador', { alvoId }, { signal }),
 };
 
 export const validacaoApi = {
@@ -196,7 +205,6 @@ export const varreduraApi = {
   },
   buscar:          (id: number)     => apiClient.get(`/api/varreduras/${id}`),
   listarAlvo:      (alvoId: number) => apiClient.get(`/api/varreduras/alvo/${alvoId}`),
-  cancelar:        (id: number)     => apiClient.delete(`/api/varreduras/${id}/cancelar`),
   politica:        ()               => apiClient.get('/api/varreduras/politica'),
   salvarPolitica:  (p: unknown)     => apiClient.put('/api/varreduras/politica', p),
   excecoes:        (alvoId: number) => apiClient.get(`/api/varreduras/alvo/${alvoId}/excecoes`),
@@ -210,8 +218,8 @@ export interface LiveOpsEvento {
   nivel: 'cmd' | 'info' | 'ok' | 'warn' | 'erro' | 'achado' | 'http'; texto: string;
 }
 export interface LiveOpsJob {
-  id: number; tipo: string; alvoId: number | null; alvoNome: string | null; ambiente: string | null;
-  worker: string | null; tentativas: number; host: string | null; iniciadoEmUtc: string | null;
+  id: number; tipo: TipoExecucao; runId: number | null; alvoId: number | null; alvoNome: string | null; ambiente: string | null;
+  status: 'Rodando' | 'Aguardando'; worker: string | null; tentativas: number; host: string | null; iniciadoEmUtc: string | null;
 }
 export interface LiveOpsSnapshot {
   agoraUtc: string; iniciadoEmUtc: string; ultimoSeq: number;

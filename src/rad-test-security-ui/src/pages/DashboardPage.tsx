@@ -35,7 +35,7 @@ export function DashboardPage({ alvoId, alvoNome }: DashboardPageProps) {
   const lastCheckagem = useQuery({
     queryKey: ['checkagem-last', alvoId],
     queryFn: () => alvoId
-      ? checkagemApi.listarAlvo(alvoId).then(r => r.data?.[0])
+      ? checkagemApi.listarAlvo(alvoId).then(r => r.data?.[0] ?? null)
       : Promise.resolve(null),
     enabled: !!alvoId,
   });

@@ -79,6 +79,12 @@ public sealed class LiveOpsBus
         }
     }
 
+    /// <summary>Esvazia o terminal. O Seq não volta a zero: o front pede "desde N" e perderia as linhas novas.</summary>
+    public void Limpar()
+    {
+        lock (_trava) Array.Clear(_anel);
+    }
+
     public void JobIniciado(JobVivo aJob)
     {
         _ativos[aJob.JobId] = aJob;

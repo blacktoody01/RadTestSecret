@@ -90,12 +90,14 @@ public class CheckJobWorker(
                 {
                     resultado = await regra.ExecutarAsync(alvo, httpClient, aCt);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!aCt.IsCancellationRequested)
                 {
                     resultado = new(regra.Codigo, regra.Nome, regra.Categoria,
                         StatusControle.Aviso, $"Erro ao executar: {ex.Message}");
                 }
                 sw.Stop();
+                // Regra que engoliu o cancelamento devolveria um resultado falso: não grava.
+                aCt.ThrowIfCancellationRequested();
 
                 if (resultado.Status == StatusControle.Passou) passou++;
                 else if (resultado.Status == StatusControle.Falhou) falhou++;
@@ -127,7 +129,7 @@ public class CheckJobWorker(
             var statusFinal = falhou == 0 ? "Concluido" : "Concluido";
             await runRepo.ConcluirCheckagemAsync(aRunId, score, statusFinal);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no CheckJobWorker RunId={RunId}", aRunId);
             await runRepo.AtualizarProgressoCheckagemAsync(aRunId, 0, "Erro");
@@ -149,16 +151,16 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
 
     private string ZapApi(string aPath) => $"http://{_zapHost}:{_zapPort}/JSON/{aPath}";
 
-    public async Task<(bool Ok, string Motivo)> IniciarDaemonAsync()
+    public async Task<(bool Ok, string Motivo)> IniciarDaemonAsync(CancellationToken aCt)
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
         try
         {
-            await client.GetAsync(ZapApi("core/view/version/"));
+            await client.GetAsync(ZapApi("core/view/version/"), aCt);
             aLogger.LogInformation("ZAP já rodando em porta {Port}", _zapPort);
             return (true, "");
         }
-        catch { /* não está rodando, iniciar */ }
+        catch when (!aCt.IsCancellationRequested) { /* não está rodando, iniciar */ }
 
         var zapDir = LocalizarPastaZap();
         if (zapDir == null)
@@ -200,14 +202,14 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
 
         for (int i = 0; i < 45; i++)
         {
-            await Task.Delay(2000);
+            await Task.Delay(2000, aCt);
             try
             {
-                await client.GetAsync(ZapApi("core/view/version/"));
+                await client.GetAsync(ZapApi("core/view/version/"), aCt);
                 aLogger.LogInformation("ZAP iniciado na porta {Port}", _zapPort);
                 return (true, "");
             }
-            catch { }
+            catch when (!aCt.IsCancellationRequested) { }
         }
 
         var timeout = "ZAP não respondeu na porta 8090 em 90s. Confira se o Java iniciou o zap-*.jar.";
@@ -272,8 +274,8 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
         return raiz;
     }
 
-    private async Task<JsonElement> ChamarAsync(HttpClient aClient, string aPath, string aAcao) =>
-        await LerAsync(await aClient.GetAsync(ZapApi(aPath)), aAcao);
+    private async Task<JsonElement> ChamarAsync(HttpClient aClient, string aPath, string aAcao, CancellationToken aCt = default) =>
+        await LerAsync(await aClient.GetAsync(ZapApi(aPath), aCt), aAcao);
 
     /// <summary>
     /// Regex (Java, usada pelo ZAP) que casa só com as rotas autorizadas do alvo, com ou sem querystring.
@@ -312,7 +314,7 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
     /// DELETE não é semeado. Devolve se semeou.
     /// </summary>
     public async Task<bool> SemearRotaAsync(
-        HttpClient aClient, string aUrlBase, AlvoRota aRota, Services.ExemploRequisicao? aExemplo, Services.SessaoAlvo? aSessao)
+        HttpClient aClient, string aUrlBase, AlvoRota aRota, Services.ExemploRequisicao? aExemplo, Services.SessaoAlvo? aSessao, CancellationToken aCt)
     {
         var metodo = aRota.Metodo.Trim().ToUpperInvariant();
         if (metodo == "") metodo = "GET";
@@ -330,7 +332,7 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
         bruto.Append("\r\n").Append(corpo);
 
         await ChamarAsync(aClient, $"core/action/sendRequest/?request={Uri.EscapeDataString(bruto.ToString())}&followRedirects=false",
-            $"enviar {metodo} {caminho}");
+            $"enviar {metodo} {caminho}", aCt);
         return true;
     }
 
@@ -373,7 +375,7 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
         var fim = DateTime.UtcNow + aLimite;
         while (true)
         {
-            var r = await ChamarAsync(aClient, $"context/view/urls/?contextName={aNomeContexto}", "ler as URLs do contexto");
+            var r = await ChamarAsync(aClient, $"context/view/urls/?contextName={aNomeContexto}", "ler as URLs do contexto", aCt);
             var total = r.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Array ? urls.GetArrayLength() : 0;
             if (total > 0 || DateTime.UtcNow >= fim) return total;
             await Task.Delay(500, aCt);
@@ -390,9 +392,9 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
             ?? throw new InvalidOperationException("O ZAP não devolveu o id do scan.");
     }
 
-    public async Task<int> ObterProgressoAsync(HttpClient aClient, string aScanId)
+    public async Task<int> ObterProgressoAsync(HttpClient aClient, string aScanId, CancellationToken aCt)
     {
-        var r = await ChamarAsync(aClient, $"ascan/view/status/?scanId={aScanId}", "ler o progresso");
+        var r = await ChamarAsync(aClient, $"ascan/view/status/?scanId={aScanId}", "ler o progresso", aCt);
         return int.TryParse(r.GetProperty("status").GetString(), out var p) ? p : 0;
     }
 
@@ -403,13 +405,13 @@ public class ZapOrchestratorService(IConfiguration aConfig, ILogger<ZapOrchestra
     }
 
     /// <summary>Só os alertas gerados por ESTE scan (a sessão do ZAP guarda alertas de execuções anteriores).</summary>
-    public async Task<List<ZapAlerta>> ObterAlertasDoScanAsync(HttpClient aClient, string aScanId)
+    public async Task<List<ZapAlerta>> ObterAlertasDoScanAsync(HttpClient aClient, string aScanId, CancellationToken aCt)
     {
-        var r = await ChamarAsync(aClient, $"ascan/view/alertsIds/?scanId={aScanId}", "listar os alertas do scan");
+        var r = await ChamarAsync(aClient, $"ascan/view/alertsIds/?scanId={aScanId}", "listar os alertas do scan", aCt);
         var alertas = new List<ZapAlerta>();
         foreach (var idAlerta in r.GetProperty("alertsIds").EnumerateArray().Take(1000))
         {
-            var a = await ChamarAsync(aClient, $"alert/view/alert/?id={idAlerta.GetString()}", "ler um alerta");
+            var a = await ChamarAsync(aClient, $"alert/view/alert/?id={idAlerta.GetString()}", "ler um alerta", aCt);
             alertas.Add(Mapear(a.GetProperty("alert")));
         }
         return alertas;
@@ -493,7 +495,7 @@ public class DastJobWorker(
     }
 
     /// <summary>Contrato OpenAPI do alvo (com a sessão, se houver: Swagger protegido também serve). null = não achou.</summary>
-    private static async Task<string?> BaixarContratoAsync(HttpClient aHttp, Alvo aAlvo, Services.SessaoAlvo? aSessao)
+    private static async Task<string?> BaixarContratoAsync(HttpClient aHttp, Alvo aAlvo, Services.SessaoAlvo? aSessao, CancellationToken aCt)
     {
         var urls = Services.RotaDiscoveryService.MontarUrls(Services.RotaDiscoveryService.MontarBases(aAlvo), aAlvo.SwaggerUrl)
             .Where(u => !u.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
@@ -504,12 +506,12 @@ public class DastJobWorker(
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
                 if (aSessao != null) req.Headers.TryAddWithoutValidation(aSessao.Cabecalho, aSessao.Valor);
-                using var resp = await aHttp.SendAsync(req);
+                using var resp = await aHttp.SendAsync(req, aCt);
                 if (!resp.IsSuccessStatusCode) continue;
-                var corpo = await resp.Content.ReadAsStringAsync();
+                var corpo = await resp.Content.ReadAsStringAsync(aCt);
                 if (corpo.Length < 8_000_000 && corpo.TrimStart().StartsWith('{') && corpo.Contains("\"paths\"")) return corpo;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !aCt.IsCancellationRequested) { }
         }
         return null;
     }
@@ -522,6 +524,7 @@ public class DastJobWorker(
         using var zap = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
         string? contexto = null;
         string? regraLogin = null;
+        string? scanAtivo = null;
 
         try
         {
@@ -540,7 +543,7 @@ public class DastJobWorker(
 
             await runRepo.AtualizarProgressoDastAsync(aJob.RunId, 5, "Rodando");
 
-            var (zapOk, zapMotivo) = await aZap.IniciarDaemonAsync();
+            var (zapOk, zapMotivo) = await aZap.IniciarDaemonAsync(aCt);
             if (!zapOk)
             {
                 await runRepo.RegistrarErroDastAsync(aJob.RunId, zapMotivo);
@@ -563,7 +566,7 @@ public class DastJobWorker(
                 else
                     sessao = await Services.LoginAlvo.EntrarAsync(direto, alvo, alvo.CredencialLabUsuario, senha, aLogger, aCt);
             }
-            var contrato = await BaixarContratoAsync(direto, alvo, sessao);
+            var contrato = await BaixarContratoAsync(direto, alvo, sessao, aCt);
             var exemplos = contrato != null ? Services.ExemplosOpenApi.Montar(contrato) : [];
 
             // Contexto restrito às rotas autorizadas (e o login só vale para elas)
@@ -581,7 +584,7 @@ public class DastJobWorker(
                 var exemplo = exemplos.GetValueOrDefault(Services.ExemplosOpenApi.Chave(rota.Metodo, rota.Caminho));
                 try
                 {
-                    if (!await aZap.SemearRotaAsync(zap, urlBase, rota, exemplo, sessao)) continue;
+                    if (!await aZap.SemearRotaAsync(zap, urlBase, rota, exemplo, sessao, aCt)) continue;
                     semeadas++;
                     if (exemplo != null) comExemplo++;
                 }
@@ -600,7 +603,10 @@ public class DastJobWorker(
                     $"O ZAP enviou {semeadas} rota(s) para {urlBase}, mas nenhuma entrou no contexto do scan. " +
                     "Confira se a URL base do alvo é a mesma que o site usa (http/https, www, porta) e se o site não redireciona para outro endereço.");
 
+            // Sem token de propósito: cancelar no meio desta chamada deixaria um scan rodando sem sabermos o id.
+            aCt.ThrowIfCancellationRequested();
             var scanId = await aZap.IniciarActiveScanAsync(zap, contextId);
+            scanAtivo = scanId;
             await runRepo.AtualizarProgressoDastAsync(aJob.RunId, 20, "Rodando", scanId);
 
             // Acompanha (respeita cancelamento e Dast:TimeoutSegundos)
@@ -608,26 +614,21 @@ public class DastJobWorker(
             var esgotou = true;
             while (DateTime.UtcNow < limite)
             {
-                if ((await runRepo.BuscarDastAsync(aJob.RunId))?.Status == "Cancelado")
-                {
-                    await aZap.PararScanAsync(zap, scanId);
-                    aLogger.LogInformation("DAST Run {Id} cancelado; scan {ScanId} parado no ZAP", aJob.RunId, scanId);
-                    return;
-                }
-                var progresso = await aZap.ObterProgressoAsync(zap, scanId);
+                var progresso = await aZap.ObterProgressoAsync(zap, scanId, aCt);
                 await runRepo.AtualizarProgressoDastAsync(aJob.RunId, 20 + (int)(progresso * 0.75), "Rodando");
-                if (progresso >= 100) { esgotou = false; break; }
+                if (progresso >= 100) { esgotou = false; scanAtivo = null; break; }
                 await Task.Delay(3000, aCt);
             }
             if (esgotou)
             {
                 await aZap.PararScanAsync(zap, scanId);
+                scanAtivo = null;
                 aLogger.LogWarning("DAST Run {Id}: tempo limite de {S}s atingido; alertas parciais", aJob.RunId, aZap.TimeoutSegundos);
             }
 
             // Coleta só os alertas deste scan
             await runRepo.AtualizarProgressoDastAsync(aJob.RunId, 95, "Rodando");
-            var alertas = await aZap.ObterAlertasDoScanAsync(zap, scanId);
+            var alertas = await aZap.ObterAlertasDoScanAsync(zap, scanId, aCt);
 
             foreach (var alerta in alertas)
             {
@@ -651,7 +652,7 @@ public class DastJobWorker(
             await runRepo.ConcluirDastAsync(aJob.RunId, "Concluido");
             aLogger.LogInformation("DAST Run {Id} concluído: {Rotas} rota(s), {Count} alerta(s)", aJob.RunId, semeadas, alertas.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no DastJobWorker RunId={RunId}", aJob.RunId);
             await runRepo.RegistrarErroDastAsync(aJob.RunId,
@@ -659,6 +660,12 @@ public class DastJobWorker(
         }
         finally
         {
+            // Cancelado ou com erro no meio do scan: sem isto o ZAP seguiria atacando o alvo sozinho.
+            if (scanAtivo != null)
+            {
+                await aZap.PararScanAsync(zap, scanAtivo);
+                aLogger.LogInformation("DAST Run {Id}: scan {ScanId} parado no ZAP", aJob.RunId, scanAtivo);
+            }
             if (regraLogin != null) await aZap.DesativarSessaoAsync(zap, regraLogin);
             if (contexto != null) await aZap.RemoverContextoAsync(zap, contexto);
         }
@@ -673,6 +680,8 @@ public class CargaJobWorker(
     IServiceScopeFactory aScopeFactory,
     ILogger<CargaJobWorker> aLogger) : JobWorkerBase(aScopeFactory, aLogger)
 {
+    private const int MinimoParaAbortar = 20;
+
     protected override TipoJob Tipo => TipoJob.Carga;
     protected override int Concorrencia => 1;
 
@@ -721,6 +730,13 @@ public class CargaJobWorker(
             // Cenário NBomber
             var scenario = Scenario.Create("carga_rad", async ctx =>
             {
+                // Cancelado pelo usuário ou acima do limite de erro: encerra a carga de verdade, sem nova requisição.
+                if (aCt.IsCancellationRequested || run.Abortado)
+                {
+                    ctx.StopCurrentTest(aCt.IsCancellationRequested ? "Cancelado pelo usuário" : run.MotivoAbort ?? "Limite de erro");
+                    await Task.Delay(500, CancellationToken.None);
+                    return Response.Ok();
+                }
                 var idx = Math.Abs(ctx.ScenarioInfo.InstanceId.GetHashCode()) % rotasCarga.Count;
                 var rota = rotasCarga[idx];
                 using var handler = new HttpClientHandler();
@@ -752,15 +768,15 @@ public class CargaJobWorker(
 
             // Callback de progresso a cada segundo
             var segundoAtual = 0;
-            var progressTimer = new System.Timers.Timer(1000);
+            using var progressTimer = new System.Timers.Timer(1000);
             progressTimer.Elapsed += async (_, _) =>
             {
                 segundoAtual++;
                 var total = totalOk + totalErr;
                 var errRate = total > 0 ? (decimal)totalErr / total * 100 : 0;
 
-                // Guardrail: abortar se erro > limiar
-                if (errRate > run.LimiarAbortErro)
+                // Guardrail: abortar se erro > limiar. Com poucas respostas, uma falha isolada não derruba a carga.
+                if (total >= MinimoParaAbortar && errRate > run.LimiarAbortErro)
                 {
                     aLogger.LogWarning("Carga {Id}: erro rate {Rate}% > limiar {Limiar}% — abortando", aRunId, errRate, run.LimiarAbortErro);
                     run.Abortado = true;
@@ -799,18 +815,20 @@ public class CargaJobWorker(
             progressTimer.Start();
 
             // Executar NBomber
+            aCt.ThrowIfCancellationRequested();
             var stats = NBomberRunner
                 .RegisterScenarios(scenario)
                 .WithoutReports()
                 .Run();
 
             progressTimer.Stop();
+            aCt.ThrowIfCancellationRequested();
 
             // Calcular métricas finais
             var sorted2 = latencias.OrderBy(l => l).ToList();
             run.TotalRequests = totalOk + totalErr;
             run.TaxaErro = run.TotalRequests > 0 ? (decimal)totalErr / run.TotalRequests * 100 : 0;
-            run.RpsMedio = run.TotalRequests > 0 ? (decimal)run.TotalRequests / run.DuracaoSegundos : 0;
+            run.RpsMedio = run.TotalRequests > 0 ? (decimal)run.TotalRequests / (run.Abortado ? Math.Max(1, segundoAtual) : run.DuracaoSegundos) : 0;
             run.LatenciaP50Ms = sorted2.Any() ? (int)sorted2[(int)(sorted2.Count * 0.50)] : 0;
             run.LatenciaP95Ms = sorted2.Any() ? (int)sorted2[(int)(sorted2.Count * 0.95)] : 0;
             run.LatenciaP99Ms = sorted2.Any() ? (int)sorted2[Math.Min((int)(sorted2.Count * 0.99), sorted2.Count - 1)] : 0;
@@ -823,7 +841,7 @@ public class CargaJobWorker(
             aLogger.LogInformation("Carga {Id}: {Total} requests, p95={P95}ms, erro={Erro}%",
                 aRunId, run.TotalRequests, run.LatenciaP95Ms, run.TaxaErro);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no CargaJobWorker RunId={RunId}", aRunId);
             await runRepo.AtualizarProgressoCargaAsync(aRunId, 0, "Erro");

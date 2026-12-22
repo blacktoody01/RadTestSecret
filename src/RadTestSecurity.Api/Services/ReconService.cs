@@ -16,7 +16,6 @@ public interface IReconService
     Task<int> IniciarAsync(IniciarReconForm aForm, int aUsuarioId, string? aPapel);
     Task<RunRecon?> BuscarAsync(int aId);
     Task<List<RunRecon>> ListarPorAlvoAsync(int aAlvoId);
-    Task<bool> CancelarAsync(int aId, int aUsuarioId);
     Task ExecutarAsync(int aRunId, CancellationToken aCt);
 }
 
@@ -68,17 +67,6 @@ public class ReconService(
 
     public Task<List<RunRecon>> ListarPorAlvoAsync(int aAlvoId) => aRepo.ListarPorAlvoAsync(aAlvoId);
 
-    public async Task<bool> CancelarAsync(int aId, int aUsuarioId)
-    {
-        var ok = await aRepo.CancelarAsync(aId);
-        if (ok)
-            await aAuditRepo.RegistrarAsync(new AuditLog
-            {
-                UsuarioId = aUsuarioId, Acao = "CancelarRecon", RunId = aId, RunTipo = "Recon",
-            });
-        return ok;
-    }
-
     // ─── Execução ───────────────────────────────────────────────
 
     public async Task ExecutarAsync(int aRunId, CancellationToken aCt)
@@ -101,7 +89,7 @@ public class ReconService(
         await aRepo.AtualizarProgressoAsync(aRunId, 5, "Rodando");
 
         // 1) DNS e resolução
-        var ip = await ConsultasRede.IpAsync(host);
+        var ip = await ConsultasRede.IpAsync(host, aCt);
         itens.Add(new ReconItem
         {
             Tipo = "Dns", Chave = "A|" + host, Valor = ip ?? "sem registro A",
@@ -118,7 +106,7 @@ public class ReconService(
         await aRepo.AtualizarProgressoAsync(aRunId, 15, "Rodando");
 
         // 2) E-mail: SPF e DMARC
-        var txt = temDominio ? await ConsultasRede.DnsAsync(dominio, "TXT") : [];
+        var txt = temDominio ? await ConsultasRede.DnsAsync(dominio, "TXT", aCt) : [];
         var spf = !temDominio ? "v=spf1" /* n/a: sem domínio público */ : txt.FirstOrDefault(t => t.StartsWith("v=spf1", StringComparison.OrdinalIgnoreCase));
         if (spf == null)
             itens.Add(new ReconItem
@@ -134,7 +122,7 @@ public class ReconService(
                 Detalhe = "+all aceita qualquer remetente.",
             });
 
-        var dmarc = temDominio ? await ConsultasRede.DnsAsync("_dmarc." + dominio, "TXT") : [];
+        var dmarc = temDominio ? await ConsultasRede.DnsAsync("_dmarc." + dominio, "TXT", aCt) : [];
         var politica = !temDominio ? "v=DMARC1; p=reject" /* n/a: sem domínio público */ : dmarc.FirstOrDefault(d => d.Contains("v=DMARC1", StringComparison.OrdinalIgnoreCase));
         if (politica == null)
             itens.Add(new ReconItem
@@ -152,7 +140,7 @@ public class ReconService(
         await aRepo.AtualizarProgressoAsync(aRunId, 25, "Rodando");
 
         // 3) Certificate Transparency
-        var nomesCt = temDominio ? await ConsultasRede.CertificateTransparencyAsync(dominio) : [];
+        var nomesCt = temDominio ? await ConsultasRede.CertificateTransparencyAsync(dominio, aCt) : [];
         foreach (var nome in nomesCt.Take(200))
             itens.Add(new ReconItem
             {
@@ -194,7 +182,7 @@ public class ReconService(
         await aRepo.AtualizarProgressoAsync(aRunId, 40, "Rodando");
 
         // 5) Headers, fingerprint e caminhos padrão
-        var home = await ConsultasRede.GetAsync(baseUrl.Base);
+        var home = await ConsultasRede.GetAsync(baseUrl.Base, aCt);
         var techs = Assinaturas.Detectar(home.Headers, home.Corpo);
         foreach (var (chave, valor, tech) in techs)
             itens.Add(new ReconItem
@@ -213,8 +201,8 @@ public class ReconService(
 
         foreach (var (caminho, nome) in Assinaturas.Paineis)
         {
-            if (aCt.IsCancellationRequested) break;
-            var resp = await ConsultasRede.GetAsync(baseUrl.Base + caminho, TimeSpan.FromSeconds(8));
+            aCt.ThrowIfCancellationRequested();
+            var resp = await ConsultasRede.GetAsync(baseUrl.Base + caminho, aCt, TimeSpan.FromSeconds(8));
             if (resp.Status is System.Net.HttpStatusCode.OK
                 or System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
             {
@@ -245,7 +233,7 @@ public class ReconService(
                 await trava.WaitAsync(aCt);
                 try
                 {
-                    if (await ConsultasRede.IpAsync(nome) != null) lock (achados) achados.Add(nome);
+                    if (await ConsultasRede.IpAsync(nome, aCt) != null) lock (achados) achados.Add(nome);
                 }
                 finally { trava.Release(); }
             }));
@@ -278,6 +266,7 @@ public class ReconService(
         }
 
         // 8) Persiste
+        aCt.ThrowIfCancellationRequested();
         var total = await aRepo.AdicionarItensAsync(aRunId, itens);
         await aRepo.ConcluirAsync(aRunId, "Concluido", Narrativa(itens), total);
     }

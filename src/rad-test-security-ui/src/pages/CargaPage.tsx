@@ -4,12 +4,13 @@ import {
   Box, Card, CardContent, Typography, Button, Grid, Alert,
   LinearProgress, TextField, Chip, Stack,
 } from '@mui/material';
-import { PlayArrow as PlayIcon, Speed as SpeedIcon, Stop as StopIcon, Assessment as ReportIcon } from '@mui/icons-material';
+import { PlayArrow as PlayIcon, Speed as SpeedIcon, Assessment as ReportIcon } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts';
 import { StatusBubble } from '../components/shared/StatusBubble';
+import { BotaoCancelar } from '../components/shared/BotaoCancelar';
 import { ConfirmacaoDialog } from '../components/shared/ConfirmacaoDialog';
 import { cargaApi } from '../api/apiClient';
 import { useRunAtivo } from '../hooks/useRunAtivo';
@@ -169,12 +170,7 @@ export function CargaPage({ alvoId, alvoNome, alvoAmbiente }: CargaPageProps) {
                   onClick={() => navigate(`/historico/relatorio/Carga/${runAtual.id}`)}>
                   Relatório completo
                 </Button>
-                {runAtual.status === 'Rodando' && (
-                  <Button size="small" color="error" startIcon={<StopIcon />}
-                    onClick={() => cargaApi.cancelar(runAtual.id)}>
-                    Cancelar
-                  </Button>
-                )}
+                <BotaoCancelar tipo="Carga" run={runAtual} />
               </Stack>
             </Box>
             <LinearProgress variant="determinate" value={runAtual.progresso} sx={{ height: 8, borderRadius: 2, mb: 2 }} />

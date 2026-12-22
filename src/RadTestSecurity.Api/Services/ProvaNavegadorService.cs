@@ -8,7 +8,7 @@ namespace RadTestSecurity.Api.Services;
 
 public interface IProvaNavegadorService
 {
-    Task<ProvaNavegadorDto> ExecutarAsync(int aAlvoId);
+    Task<ProvaNavegadorDto> ExecutarAsync(int aAlvoId, CancellationToken aCt);
 }
 
 public class ProvaNavegadorService(
@@ -23,7 +23,7 @@ public class ProvaNavegadorService(
         ("Referrer-Policy", "strict-origin-when-cross-origin", "Sem o header a URL pode vazar para sites de terceiros."),
     ];
 
-    public async Task<ProvaNavegadorDto> ExecutarAsync(int aAlvoId)
+    public async Task<ProvaNavegadorDto> ExecutarAsync(int aAlvoId, CancellationToken aCt)
     {
         var alvo = await aAlvoRepo.BuscarPorIdAsync(aAlvoId)
             ?? throw new KeyNotFoundException($"Alvo {aAlvoId} não encontrado.");
@@ -38,13 +38,13 @@ public class ProvaNavegadorService(
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
 
         var urlBase = alvo.BaseRotas;
-        var pagina = await TentarPaginaAsync(http, urlBase);
+        var pagina = await TentarPaginaAsync(http, urlBase, aCt);
         var headers = AvaliarHeaders(pagina.Todos, alvo.Nome);
 
         var caminhos = RotasGet(alvo);
         var rotas = new List<RotaProvaDto>();
         foreach (var caminho in caminhos)
-            rotas.Add(await ProvarGetAsync(http, urlBase, caminho));
+            rotas.Add(await ProvarGetAsync(http, urlBase, caminho, aCt));
 
         var headersCriticosAusentes = headers.Count(h =>
             !h.Presente && (h.Nome is "X-Content-Type-Options" or "X-Frame-Options" or "Content-Security-Policy"));
@@ -91,18 +91,18 @@ public class ProvaNavegadorService(
     }
 
     private static async Task<(string Url, int Status, Dictionary<string, string> Todos)> TentarPaginaAsync(
-        HttpClient aHttp, string aUrlBase)
+        HttpClient aHttp, string aUrlBase, CancellationToken aCt)
     {
         foreach (var path in new[] { "/", "/login/", "/login" })
         {
             var url = aUrlBase + path;
             try
             {
-                using var res = await aHttp.GetAsync(url);
+                using var res = await aHttp.GetAsync(url, aCt);
                 if ((int)res.StatusCode is >= 200 and < 400 || path == "/login/")
                     return (url, (int)res.StatusCode, ColetarHeaders(res));
             }
-            catch
+            catch when (!aCt.IsCancellationRequested)
             {
                 /* tenta o próximo */
             }
@@ -148,14 +148,14 @@ public class ProvaNavegadorService(
         return lista;
     }
 
-    private static async Task<RotaProvaDto> ProvarGetAsync(HttpClient aHttp, string aUrlBase, string aCaminho)
+    private static async Task<RotaProvaDto> ProvarGetAsync(HttpClient aHttp, string aUrlBase, string aCaminho, CancellationToken aCt)
     {
         var url = aUrlBase + aCaminho;
         try
         {
-            using var res = await aHttp.GetAsync(url);
+            using var res = await aHttp.GetAsync(url, aCt);
             var status = (int)res.StatusCode;
-            var corpo = await res.Content.ReadAsStringAsync();
+            var corpo = await res.Content.ReadAsStringAsync(aCt);
             var ehHealth = aCaminho.Contains("health", StringComparison.OrdinalIgnoreCase);
             var ct = res.Content.Headers.ContentType?.MediaType ?? "";
             var evidencia = MontarEvidencia(corpo, ct);
@@ -171,7 +171,7 @@ public class ProvaNavegadorService(
 
             return new RotaProvaDto("GET", aCaminho, status, leu, detalhe, evidencia);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             return new RotaProvaDto("GET", aCaminho, 0, false, $"Não conectou: {ex.Message}", null);
         }

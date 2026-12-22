@@ -15,8 +15,8 @@ namespace RadTestSecurity.Api.Controllers;
 [Authorize]
 public class LiveOpsController(LiveOpsBus aBus, IConfiguration aConfig) : BaseController
 {
-    private sealed record JobLinha(long Id, string Tipo, int? AlvoId, string? AlvoNome, string? UrlBase,
-                                   string? Ambiente, string? Worker, DateTime? IniciadoEm, byte Tentativas);
+    private sealed record JobLinha(long Id, string Tipo, long? RunId, int? AlvoId, string? AlvoNome, string? UrlBase,
+                                   string? Ambiente, string? Worker, DateTime? IniciadoEm, byte Tentativas, string Status);
 
     [HttpGet]
     public async Task<IActionResult> Obter([FromQuery] long desde = 0, CancellationToken aCt = default)
@@ -29,10 +29,10 @@ public class LiveOpsController(LiveOpsBus aBus, IConfiguration aConfig) : BaseCo
         {
             await using var conn = new SqlConnection(aConfig.GetConnectionString("DefaultConnection"));
             using var multi = await conn.QueryMultipleAsync(new CommandDefinition("""
-                SELECT j.Id, j.Tipo, j.AlvoId, a.Nome AS AlvoNome, a.UrlBase, a.Ambiente, j.Worker, j.IniciadoEm, j.Tentativas
+                SELECT j.Id, j.Tipo, j.RunId, j.AlvoId, a.Nome AS AlvoNome, a.UrlBase, a.Ambiente, j.Worker, j.IniciadoEm, j.Tentativas, j.Status
                   FROM dbo.Job j LEFT JOIN dbo.Alvo a ON a.Id = j.AlvoId
-                 WHERE j.Status = 'Rodando'
-                 ORDER BY j.IniciadoEm;
+                 WHERE j.Status IN ('Rodando','Aguardando')
+                 ORDER BY CASE j.Status WHEN 'Rodando' THEN 0 ELSE 1 END, j.IniciadoEm, j.Id;
                 SELECT COUNT(*) FROM dbo.Job WHERE Status = 'Aguardando';
                 SELECT Severidade, COUNT(*) AS Qtd FROM dbo.Achado
                  WHERE Status IN ('Aberto','Reincidente') AND UltimaVez >= DATEADD(HOUR, -24, GETUTCDATE())
@@ -57,7 +57,7 @@ public class LiveOpsController(LiveOpsBus aBus, IConfiguration aConfig) : BaseCo
             eventos = aBus.Desde(desde),
             jobs = jobs.Select(j => new
             {
-                j.Id, j.Tipo, j.AlvoId, j.AlvoNome, j.Ambiente, j.Worker, j.Tentativas,
+                j.Id, j.Tipo, j.RunId, j.AlvoId, j.AlvoNome, j.Ambiente, j.Worker, j.Tentativas, j.Status,
                 host = Uri.TryCreate(j.UrlBase, UriKind.Absolute, out var u) ? u.Host : j.UrlBase,
                 iniciadoEmUtc = j.IniciadoEm is { } d ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : (DateTime?)null,
             }),

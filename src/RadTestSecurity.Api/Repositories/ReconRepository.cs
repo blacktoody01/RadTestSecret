@@ -14,7 +14,6 @@ public interface IReconRepository
     Task<RunRecon?> CabeceiraAsync(int aId);
     Task<int> AdicionarItensAsync(int aRunId, IEnumerable<ReconItem> aItens);
     Task ConcluirAsync(int aId, string aStatus, string aResumo, int aTotal);
-    Task<bool> CancelarAsync(int aId);
 }
 
 public class ReconRepository(IConfiguration aConfiguration) : IReconRepository
@@ -111,14 +110,5 @@ public class ReconRepository(IConfiguration aConfiguration) : IReconRepository
                 Progresso = 100, ResumoNarrativa = @Resumo, TotalItens = @Total, ConcluidoEm = GETUTCDATE()
             WHERE Id = @Id
             """, new { Id = aId, Status = aStatus, Resumo = aResumo, Total = aTotal });
-    }
-
-    public async Task<bool> CancelarAsync(int aId)
-    {
-        using var conn = Conn();
-        return await conn.ExecuteAsync("""
-            UPDATE RunRecon SET Status = 'Cancelado', ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id AND Status IN ('Aguardando','Rodando')
-            """, new { Id = aId }) > 0;
     }
 }

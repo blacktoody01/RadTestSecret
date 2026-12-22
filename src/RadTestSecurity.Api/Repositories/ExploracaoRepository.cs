@@ -13,7 +13,6 @@ public interface IExploracaoRepository
     Task AtualizarProgressoAsync(int aId, int aProgresso, string aStatus);
     Task<int> AdicionarPassosAsync(int aRunId, IEnumerable<ExploracaoPasso> aPassos);
     Task ConcluirAsync(int aId, string aStatus, string aResumo, int aTotal, int aSucesso);
-    Task<bool> CancelarAsync(int aId);
 }
 
 public class ExploracaoRepository(IConfiguration aConfiguration) : IExploracaoRepository
@@ -94,14 +93,5 @@ public class ExploracaoRepository(IConfiguration aConfiguration) : IExploracaoRe
                 ConcluidoEm = GETUTCDATE()
             WHERE Id = @Id
             """, new { Id = aId, Status = aStatus, Resumo = aResumo, Total = aTotal, Sucesso = aSucesso });
-    }
-
-    public async Task<bool> CancelarAsync(int aId)
-    {
-        using var conn = Conn();
-        return await conn.ExecuteAsync("""
-            UPDATE RunExploracao SET Status = 'Cancelado', ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id AND Status IN ('Aguardando','Rodando')
-            """, new { Id = aId }) > 0;
     }
 }

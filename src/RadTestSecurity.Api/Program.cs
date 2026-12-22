@@ -255,6 +255,10 @@ builder.Services.AddSingleton<IAgressividadeGate, AgressividadeGate>();
 
 // Fase 1: fila persistida em dbo.Job (substitui as filas em memória de cada worker).
 builder.Services.AddScoped<IJobQueue, JobRepository>();
+builder.Services.AddSingleton<CancelamentoRegistry>();
+builder.Services.AddScoped<IExecucaoRepository, ExecucaoRepository>();
+builder.Services.AddScoped<ICancelamentoService, CancelamentoService>();
+builder.Services.AddScoped<IResetTestesService, ResetTestesService>();
 builder.Services.AddSingleton<ZapOrchestratorService>();
 
 // Workers: cada um reserva só o próprio Tipo em dbo.Job (ver JobWorkerBase).

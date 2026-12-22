@@ -33,15 +33,11 @@ public class ExploracaoWorker(
             await service.ExecutarAsync(aRunId, cts.Token);
             aLogger.LogInformation("Exploração {Id} concluída.", aRunId);
         }
-        catch (OperationCanceledException) when (aCt.IsCancellationRequested)
-        {
-            aLogger.LogWarning("Exploração {Id} interrompida no shutdown.", aRunId);
-        }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!aCt.IsCancellationRequested)
         {
             await repo.ConcluirAsync(aRunId, "Erro", $"Tempo esgotado ({Limite.TotalMinutes:0} min).", 0, 0);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no ExploracaoWorker RunId={RunId}", aRunId);
             await repo.ConcluirAsync(aRunId, "Erro",

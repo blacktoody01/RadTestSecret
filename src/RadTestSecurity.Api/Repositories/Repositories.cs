@@ -392,7 +392,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
     {
         using var conn = Conn();
         await conn.ExecuteAsync(
-            "UPDATE RunCheckagem SET Progresso = @Progresso, Status = @Status WHERE Id = @Id",
+            "UPDATE RunCheckagem SET Progresso = @Progresso, Status = @Status WHERE Id = @Id AND Status <> 'Cancelado'",
             new { Id = aId, Progresso = aProgresso, Status = aStatus });
     }
 
@@ -403,7 +403,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
             UPDATE RunCheckagem SET
                 Status = @Status, Progresso = 100,
                 ScoreSeguranca = @Score, ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id
+            WHERE Id = @Id AND Status <> 'Cancelado'
             """, new { Id = aId, Score = aScore, Status = aStatus });
     }
 
@@ -563,7 +563,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
     {
         using var conn = Conn();
         await conn.ExecuteAsync(
-            "UPDATE RunCarga SET Progresso = @Progresso, Status = @Status WHERE Id = @Id",
+            "UPDATE RunCarga SET Progresso = @Progresso, Status = @Status WHERE Id = @Id AND Status <> 'Cancelado'",
             new { Id = aId, Progresso = aProgresso, Status = aStatus });
     }
 
@@ -576,7 +576,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
                 TotalRequests = @TotalRequests, TaxaErro = @TaxaErro, RpsMedio = @RpsMedio,
                 LatenciaP50Ms = @LatenciaP50Ms, LatenciaP95Ms = @LatenciaP95Ms, LatenciaP99Ms = @LatenciaP99Ms,
                 Abortado = @Abortado, MotivoAbort = @MotivoAbort, StatusCodesJson = @StatusCodesJson
-            WHERE Id = @Id
+            WHERE Id = @Id AND Status <> 'Cancelado'
             """, aRun);
     }
 
@@ -675,7 +675,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
     {
         using var conn = Conn();
         await conn.ExecuteAsync(
-            "UPDATE RunValidacao SET Progresso = @Progresso, Status = @Status WHERE Id = @Id",
+            "UPDATE RunValidacao SET Progresso = @Progresso, Status = @Status WHERE Id = @Id AND Status <> 'Cancelado'",
             new { Id = aId, Progresso = aProgresso, Status = aStatus });
     }
 
@@ -692,7 +692,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
                 IndicadoresInjecao = @IndicadoresInjecao,
                 ResumoNarrativa = @ResumoNarrativa,
                 ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id
+            WHERE Id = @Id AND Status <> 'Cancelado'
             """, aRun);
     }
 
@@ -764,7 +764,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
     {
         using var conn = Conn();
         await conn.ExecuteAsync(
-            "UPDATE RunSqliLab SET Progresso = @Progresso, Status = @Status WHERE Id = @Id",
+            "UPDATE RunSqliLab SET Progresso = @Progresso, Status = @Status WHERE Id = @Id AND Status <> 'Cancelado'",
             new { Id = aId, Progresso = aProgresso, Status = aStatus });
     }
 
@@ -780,7 +780,7 @@ public class RunRepository(IConfiguration aConfiguration) : IRunRepository
                 Erros = @Erros,
                 ResumoNarrativa = @ResumoNarrativa,
                 ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id
+            WHERE Id = @Id AND Status <> 'Cancelado'
             """, aRun);
     }
 
@@ -994,7 +994,7 @@ public class ArquivosRepository(IConfiguration aConfiguration) : IArquivosReposi
     {
         using var conn = Conn();
         await conn.ExecuteAsync(
-            "UPDATE RunArquivos SET Progresso = @Progresso, Status = @Status WHERE Id = @Id",
+            "UPDATE RunArquivos SET Progresso = @Progresso, Status = @Status WHERE Id = @Id AND Status <> 'Cancelado'",
             new { Id = aId, Progresso = aProgresso, Status = aStatus });
     }
 
@@ -1008,7 +1008,7 @@ public class ArquivosRepository(IConfiguration aConfiguration) : IArquivosReposi
                 Criticos = @Criticos, Altos = @Altos, Medios = @Medios, Baixos = @Baixos,
                 ResumoNarrativa = @ResumoNarrativa,
                 ConcluidoEm = GETUTCDATE()
-            WHERE Id = @Id
+            WHERE Id = @Id AND Status <> 'Cancelado'
             """, aRun);
     }
 

@@ -34,15 +34,11 @@ public class ReconWorker(
             await service.ExecutarAsync(aRunId, cts.Token);
             aLogger.LogInformation("Recon {Id} concluído.", aRunId);
         }
-        catch (OperationCanceledException) when (aCt.IsCancellationRequested)
-        {
-            aLogger.LogWarning("Recon {Id} interrompido no shutdown.", aRunId);
-        }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!aCt.IsCancellationRequested)
         {
             await repo.ConcluirAsync(aRunId, "Erro", $"Tempo esgotado ({Limite.TotalMinutes:0} min).", 0);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no ReconWorker RunId={RunId}", aRunId);
             await repo.ConcluirAsync(aRunId, "Erro",

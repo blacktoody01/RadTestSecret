@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Box, Typography, Tooltip } from '@mui/material';
-import { liveOpsApi, type LiveOpsEvento, type LiveOpsSnapshot } from '../api/apiClient';
+import { execucaoApi, liveOpsApi, type LiveOpsEvento, type LiveOpsJob, type LiveOpsSnapshot } from '../api/apiClient';
 import { kali } from '../theme/radTheme';
 
 /**
@@ -68,6 +68,25 @@ function TextoLinha({ ev }: { ev: LiveOpsEvento }) {
   const st = m[2] === 'falha' ? 0 : Number(m[2]);
   const cor = st === 0 || st >= 500 ? kali.red : st >= 400 ? kali.yellow : st >= 300 ? kali.cyan : kali.green;
   return <span style={{ color: kali.text }}>{m[1]}<span style={{ color: cor }}>{m[2]}</span><span style={{ color: kali.dim }}>{m[3]}</span></span>;
+}
+
+/** Cancela o job direto do painel. É o único lugar para Recon e Exploração, que não têm tela própria. */
+function BotaoKill({ job }: { job: LiveOpsJob }) {
+  const [estado, setEstado] = useState<'pronto' | 'parando' | 'falhou'>('pronto');
+  const fnCancelar = async (e: MouseEvent) => {
+    e.stopPropagation(); // a linha inteira filtra o alvo
+    setEstado('parando');
+    // No sucesso a linha some sozinha quando o job sai da lista.
+    try { await execucaoApi.cancelar(job.tipo, job.runId!); }
+    catch { setEstado('falhou'); }
+  };
+  if (job.runId == null) return null;
+  return (
+    <Box component="button" title={`Cancelar ${job.tipo} #${job.runId}`} disabled={estado === 'parando'} onClick={fnCancelar}
+      sx={{ all: 'unset', cursor: 'pointer', color: kali.red, fontSize: 11, fontWeight: 700, '&:hover, &:focus-visible': { color: '#fff' }, '&:disabled': { color: kali.dim, cursor: 'default' } }}>
+      {estado === 'parando' ? 'parando…' : estado === 'falhou' ? '✕ tentar de novo' : '✕ cancelar'}
+    </Box>
+  );
 }
 
 function LinhaTerminal({ ev }: { ev: LiveOpsEvento }) {
@@ -224,7 +243,8 @@ export function LiveOpsPage() {
   }, [linhas, pausado, selecionado]);
 
   const agoraServidor = agora + offsetRelogio;
-  const jobs = useMemo(() => snap?.jobs ?? [], [snap]);
+  const todosJobs = snap?.jobs ?? []; // rodando primeiro, depois a fila
+  const jobs = useMemo(() => snap?.jobs.filter(j => j.status !== 'Aguardando') ?? [], [snap]);
 
   const nos = useMemo<NoAlvo[]>(() => {
     const mapa = new Map<string, NoAlvo>();
@@ -328,13 +348,14 @@ export function LiveOpsPage() {
 
       {/* rodapé */}
       <Box sx={{ display: 'grid', gridTemplateColumns: '1.6fr 0.8fr 1fr 1.1fr', gap: 1.25, minHeight: 0 }}>
-        <Painel destaque titulo="jobs em execução" direita={snap?.erroBanco && <span style={{ color: kali.red, fontSize: 11 }}>{snap.erroBanco}</span>}>
+        <Painel destaque titulo="jobs em execução e na fila" direita={snap?.erroBanco && <span style={{ color: kali.red, fontSize: 11 }}>{snap.erroBanco}</span>}>
           <Box sx={{ overflowY: 'auto', flex: 1 }}>
             <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', '& td, & th': { px: 1.25, py: 0.6, borderBottom: '1px solid #121922', textAlign: 'left', whiteSpace: 'nowrap' }, '& th': { color: kali.dim, fontWeight: 400, fontSize: 11 } }}>
-              <thead><tr><th>JOB</th><th>TIPO</th><th>ALVO</th><th>WORKER</th><th>TEMPO</th><th></th></tr></thead>
+              <thead><tr><th>JOB</th><th>TIPO</th><th>ALVO</th><th>WORKER</th><th>TEMPO</th><th></th><th></th></tr></thead>
               <tbody>
-                {jobs.length === 0 && <tr><td colSpan={6} style={{ color: kali.dim }}>nenhum job rodando</td></tr>}
-                {jobs.map(j => {
+                {todosJobs.length === 0 && <tr><td colSpan={7} style={{ color: kali.dim }}>nenhum job rodando</td></tr>}
+                {todosJobs.map(j => {
+                  const naFila = j.status === 'Aguardando';
                   const host = j.host ?? j.alvoNome ?? '-';
                   const cor = corTipo[j.tipo] ?? kali.cyan;
                   return (
@@ -344,12 +365,14 @@ export function LiveOpsPage() {
                       <td style={{ color: cor }}>{j.tipo}</td>
                       <td><Tooltip title={`${j.alvoNome ?? ''}${j.ambiente ? ` · ${j.ambiente}` : ''}`}><span style={{ color: kali.yellow }}>{host}</span></Tooltip></td>
                       <td style={{ color: kali.dim }}>{(j.worker ?? '-').replace(/(Job)?Worker$/, '')}</td>
-                      <td>{j.iniciadoEmUtc ? fnDuracao(agoraServidor - new Date(j.iniciadoEmUtc).getTime()) : '-'}{j.tentativas > 1 && <span style={{ color: kali.yellow }}> ↻{j.tentativas}</span>}</td>
+                      <td>{naFila ? <span style={{ color: kali.dim }}>na fila</span> : j.iniciadoEmUtc ? fnDuracao(agoraServidor - new Date(j.iniciadoEmUtc).getTime()) : '-'}{j.tentativas > 1 && <span style={{ color: kali.yellow }}> ↻{j.tentativas}</span>}</td>
                       <td style={{ width: 100 }}>
-                        <Box sx={{ position: 'relative', height: 5, background: '#121922', borderRadius: 3, overflow: 'hidden', width: 90 }}>
+                        {!naFila && <Box sx={{ position: 'relative', height: 5, background: '#121922', borderRadius: 3, overflow: 'hidden', width: 90 }}>
                           <Box sx={{ position: 'absolute', top: 0, bottom: 0, width: '40%', background: cor, animation: 'rad-indet 1.4s linear infinite' }} />
-                        </Box>
+                        </Box>}
                       </td>
+                      {/* fixa à direita: em janela estreita a tabela rola e o cancelar não pode sumir */}
+                      <td style={{ position: 'sticky', right: 0, background: kali.panel }}><BotaoKill job={j} /></td>
                     </Box>
                   );
                 })}

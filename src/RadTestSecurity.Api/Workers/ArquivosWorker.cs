@@ -102,6 +102,7 @@ public class ArquivosWorker(
                 }
             }
 
+            aCt.ThrowIfCancellationRequested();
             var finais = Consolidar(achados);
             await repo.SalvarAchadosAsync(aRunId, finais);
 
@@ -133,7 +134,7 @@ public class ArquivosWorker(
             run.ResumoNarrativa = $"Incompleto: {ex.Message}";
             await repo.ConcluirAsync(run);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!aCt.IsCancellationRequested)
         {
             aLogger.LogError(ex, "Erro no ArquivosWorker RunId={RunId}", aRunId);
             if (run != null)
@@ -444,6 +445,7 @@ public class ArquivosWorker(
         // O que seria commitado: rastreados + novos não ignorados
         var (okLista, lista) = await GitLeitura.RodarAsync(aPasta, aCt,
             "ls-files", "-z", "--cached", "--others", "--exclude-standard");
+        aCt.ThrowIfCancellationRequested(); // git interrompido devolve vazio: não é "pasta sem git"
         var caminhos = okLista
             ? lista.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList()
             : [];

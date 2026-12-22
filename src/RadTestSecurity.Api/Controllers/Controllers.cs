@@ -252,14 +252,6 @@ public class DastController(IDastService aDastService) : BaseController
     [HttpGet("alvo/{alvoId:int}")]
     public async Task<IActionResult> ListarPorAlvo(int alvoId) =>
         Ok(await aDastService.ListarPorAlvoAsync(alvoId));
-
-    [HttpDelete("{id:int}/cancelar")]
-    [Authorize(Roles = "Analista,Admin")]
-    public async Task<IActionResult> Cancelar(int id)
-    {
-        await aDastService.CancelarAsync(id);
-        return Ok(new { cancelado = true });
-    }
 }
 
 // ============================================================
@@ -301,14 +293,6 @@ public class CargaController(ICargaService aCargaService) : BaseController
     [HttpGet("alvo/{alvoId:int}")]
     public async Task<IActionResult> ListarPorAlvo(int alvoId) =>
         Ok(await aCargaService.ListarPorAlvoAsync(alvoId));
-
-    [HttpDelete("{id:int}/cancelar")]
-    [Authorize(Roles = "Analista,Admin")]
-    public async Task<IActionResult> Cancelar(int id)
-    {
-        await aCargaService.CancelarAsync(id);
-        return Ok(new { cancelado = true });
-    }
 }
 
 // ============================================================
@@ -322,16 +306,20 @@ public class ProvaNavegadorController(IProvaNavegadorService aProvaService) : Ba
 {
     [HttpPost("navegador")]
     [Authorize(Roles = "Analista,Admin,Viewer")]
-    public async Task<IActionResult> Executar([FromBody] ExecutarProvaDto aDto)
+    public async Task<IActionResult> Executar([FromBody] ExecutarProvaDto aDto, CancellationToken aCt)
     {
         try
         {
-            var prova = await aProvaService.ExecutarAsync(aDto.AlvoId);
+            var prova = await aProvaService.ExecutarAsync(aDto.AlvoId, aCt);
             return Ok(prova);
         }
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { erro = ex.Message });
+        }
+        catch (OperationCanceledException) when (aCt.IsCancellationRequested)
+        {
+            return StatusCode(499); // o usuário cancelou na tela; ninguém lê esta resposta
         }
     }
 }
@@ -708,11 +696,6 @@ public class VarreduraController(IVarreduraService aVarreduraService) : BaseCont
     [HttpGet("alvo/{alvoId:int}")]
     public async Task<IActionResult> ListarPorAlvo(int alvoId) =>
         Ok(await aVarreduraService.ListarPorAlvoAsync(alvoId));
-
-    [HttpDelete("{id:int}/cancelar")]
-    [Authorize(Roles = "Analista,Admin")]
-    public async Task<IActionResult> Cancelar(int id) =>
-        await aVarreduraService.CancelarAsync(id, UsuarioId) ? Ok() : BadRequest(new { erro = "A varredura não está em andamento." });
 
     // ─── Política ───────────────────────────────────────────────
 

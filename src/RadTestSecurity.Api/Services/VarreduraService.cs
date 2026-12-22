@@ -23,7 +23,6 @@ public interface IVarreduraService
     Task<int> IniciarAsync(IniciarVarreduraForm aForm, int aUsuarioId, string? aPapel, string aOrigem = "Manual");
     Task<Dtos.RunVarreduraDto?> BuscarAsync(int aId);
     Task<List<Dtos.RunVarreduraDto>> ListarPorAlvoAsync(int aAlvoId);
-    Task<bool> CancelarAsync(int aId, int aUsuarioId);
 
     Task<PoliticaVarredura> PoliticaPadraoAsync();
     Task AtualizarPoliticaAsync(PoliticaVarredura aPolitica, int aUsuarioId);
@@ -148,17 +147,6 @@ public class VarreduraService(
     {
         var alvo = await aAlvoRepo.BuscarPorIdAsync(aAlvoId);
         return (await aRepo.ListarPorAlvoAsync(aAlvoId)).Select(r => MapToDto(r, alvo?.Nome ?? "", completo: false)).ToList();
-    }
-
-    public async Task<bool> CancelarAsync(int aId, int aUsuarioId)
-    {
-        var ok = await aRepo.CancelarAsync(aId);
-        if (ok)
-            await aAuditRepo.RegistrarAsync(new AuditLog
-            {
-                UsuarioId = aUsuarioId, Acao = "CancelarVarredura", RunId = aId, RunTipo = "Varredura",
-            });
-        return ok;
     }
 
     // ─── Política ───────────────────────────────────────────────
